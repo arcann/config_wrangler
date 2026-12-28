@@ -21,6 +21,14 @@ class Lambda(AWS_Session):
 
     @property
     def client(self) -> 'LambdaClient':
+        """
+        Get the boto3 Lambda client.
+
+        Returns
+        -------
+        LambdaClient
+            The boto3 Lambda client.
+        """
         return super().client
 
     def invoke_function(
@@ -32,6 +40,30 @@ class Lambda(AWS_Session):
             client_context: str = ...,
             include_log_tail: bool = False,
     ) -> 'InvocationResponseTypeDef':
+        """
+        Invoke a Lambda function.
+
+        Parameters
+        ----------
+        function_name : str
+            Name, ARN or partial ARN of the function.
+        invocation_type : str, optional
+            Invocation type: 'RequestResponse' (default), 'Event' or 'DryRun'.
+        qualifier : str, optional
+            Version or alias of the function. Not sent if not provided.
+        payload : Union[str, bytes], optional
+            JSON payload for the function. A string is encoded as UTF-8.
+            Not sent if not provided.
+        client_context : str, optional
+            Base64-encoded client context to pass to the function. Not sent if not provided.
+        include_log_tail : bool, optional
+            If True, request the last 4 KB of the execution log in the response.
+
+        Returns
+        -------
+        InvocationResponseTypeDef
+            The response from the Lambda invoke call.
+        """
         if isinstance(payload, str):
             payload = payload.encode('utf-8')
 
@@ -61,6 +93,30 @@ class Lambda(AWS_Session):
             client_context: str = ...,
             include_log_tail: bool = False,
             ) -> 'InvokeWithResponseStreamResponseTypeDef':
+        """
+        Invoke a Lambda function and stream the response.
+
+        Parameters
+        ----------
+        function_name : str
+            Name, ARN or partial ARN of the function.
+        invocation_type : str, optional
+            Invocation type: 'RequestResponse' (default) or 'DryRun'.
+        qualifier : str, optional
+            Version or alias of the function. Not sent if not provided.
+        payload : Union[str, bytes], optional
+            JSON payload for the function. A string is encoded as UTF-8.
+            Not sent if not provided.
+        client_context : str, optional
+            Base64-encoded client context to pass to the function. Not sent if not provided.
+        include_log_tail : bool, optional
+            If True, request the last 4 KB of the execution log in the response.
+
+        Returns
+        -------
+        InvokeWithResponseStreamResponseTypeDef
+            The response from the Lambda invoke_with_response_stream call.
+        """
         if isinstance(payload, str):
             payload = payload.encode('utf-8')
 

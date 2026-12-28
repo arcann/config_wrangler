@@ -12,12 +12,43 @@ FilePath = FilePath
 
 
 def _path_validator(value: Any) -> Path | None:
+    """
+    Convert a value to a :class:`~pathlib.Path`.
+
+    Parameters
+    ----------
+    value : Any
+        The value to convert.
+
+    Returns
+    -------
+    Path | None
+        A :class:`~pathlib.Path` built from the value, or None if the value is None.
+    """
     if value is None:
         return None
     return Path(value)
 
 
 def _file_validator(p: Path) -> Path:
+    """
+    Validate that a path is an existing file.
+
+    Parameters
+    ----------
+    p : Path
+        The path to check.
+
+    Returns
+    -------
+    Path
+        The unchanged path.
+
+    Raises
+    ------
+    ValueError
+        If the path is None or is not a file.
+    """
     if p is None:
         raise ValueError(f"{p} is not a file")
     if not p.is_file():
@@ -26,6 +57,25 @@ def _file_validator(p: Path) -> Path:
 
 
 def _writable_file_validator(p: Path) -> Path:
+    """
+    Validate that a file is writable, or can be created in an existing writable directory.
+
+    Parameters
+    ----------
+    p : Path
+        The path to check.
+
+    Returns
+    -------
+    Path
+        The unchanged path.
+
+    Raises
+    ------
+    ValueError
+        If the path is None, the existing file is not writable, or the file does not exist and
+        its parent is not a writable directory.
+    """
     if p is None:
         raise ValueError(f"{p} is not a file")
 
@@ -43,6 +93,24 @@ def _writable_file_validator(p: Path) -> Path:
 
 
 def _directory_validator(p: Path) -> Path:
+    """
+    Validate that a path is an existing directory.
+
+    Parameters
+    ----------
+    p : Path
+        The path to check.
+
+    Returns
+    -------
+    Path
+        The unchanged path.
+
+    Raises
+    ------
+    ValueError
+        If the path is None or is not a directory.
+    """
     if p is None:
         raise ValueError(f"{p} is not a directory")
 
@@ -52,12 +120,43 @@ def _directory_validator(p: Path) -> Path:
 
 
 def _expand_user_validator(p: Path | None) -> Path | None:
+    """
+    Expand a leading ``~`` in a path to the user's home directory.
+
+    Parameters
+    ----------
+    p : Path | None
+        The path to expand.
+
+    Returns
+    -------
+    Path | None
+        The path with the user directory expanded, or None if the path is None.
+    """
     if p is None:
         return None
     return p.expanduser()
 
 
 def _path_exists(p: Path) -> Path:
+    """
+    Validate that a path exists.
+
+    Parameters
+    ----------
+    p : Path
+        The path to check.
+
+    Returns
+    -------
+    Path
+        The unchanged path.
+
+    Raises
+    ------
+    ValueError
+        If the path is None or does not exist.
+    """
     if p is None:
         raise ValueError(f"Could not find path {p}")
 
@@ -67,6 +166,24 @@ def _path_exists(p: Path) -> Path:
 
 
 def _ensure_exists_validator(p: Path) -> Path:
+    """
+    Create a directory (and any missing parents) if the path does not already exist.
+
+    Parameters
+    ----------
+    p : Path
+        The directory path to create if missing.
+
+    Returns
+    -------
+    Path
+        The unchanged path.
+
+    Raises
+    ------
+    ValueError
+        If the path is None or the directory could not be created.
+    """
     if p is None:
         raise ValueError(f"Can't make None path")
 
@@ -81,6 +198,25 @@ def _ensure_exists_validator(p: Path) -> Path:
 
 
 def _find_up(path: Path) -> Path:
+    """
+    Find a path as given or relative to the parents of the current working directory.
+
+    Parameters
+    ----------
+    path : Path
+        The path to find. If it exists as given, it is returned as is.
+        Otherwise each parent of the current working directory is searched.
+
+    Returns
+    -------
+    Path
+        The first existing path found.
+
+    Raises
+    ------
+    ValueError
+        If the path is None or is not found in the current directory or any of its parents.
+    """
     if path is None:
         raise ValueError(f"Can't find None path")
     if path.exists():
@@ -95,6 +231,24 @@ def _find_up(path: Path) -> Path:
 
 
 def _find_in_system_path(path: Path) -> Path:
+    """
+    Find an executable using the system ``PATH``.
+
+    Parameters
+    ----------
+    path : Path
+        The name of the executable to find.
+
+    Returns
+    -------
+    Path
+        The full path of the executable found.
+
+    Raises
+    ------
+    ValueError
+        If the path is None, the executable is not found, or the file found is not executable.
+    """
     if path is None:
         raise ValueError(f"Can't find None path")
 

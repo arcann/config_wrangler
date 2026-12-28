@@ -41,6 +41,16 @@ class ConfigRoot(ConfigHierarchy):
 
     # noinspection PyMethodParameters
     def __init__(__pydantic_self__, **data: Any) -> None:
+        """
+        Create the root config and then validate and fill in the hierarchy.
+
+        Parameters
+        ----------
+        __pydantic_self__
+            The instance being initialized (named this way to allow ``self`` as a field name).
+        **data
+            Config values passed to pydantic. Field names to values.
+        """
         log = logging.getLogger(__name__)
         log.debug(f"Calling pydantic __init__")
         super().__init__(**data)
@@ -53,6 +63,21 @@ class ConfigRoot(ConfigHierarchy):
             parents: List[str],
             errors: set,
     ):
+        """
+        Fill in the hierarchy information for a value of any type.
+
+        Models are passed to :meth:`fill_hierarchy`. Lists and dictionaries are searched for models.
+        Any other type is ignored.
+
+        Parameters
+        ----------
+        value
+            The value to examine.
+        parents
+            Names of the parent items of ``value``.
+        errors
+            Set that validation error messages are added to.
+        """
         if isinstance(value, BaseModel):
             self.fill_hierarchy(
                 model_level=value,
@@ -80,19 +105,37 @@ class ConfigRoot(ConfigHierarchy):
             parents: List[str],
             errors: set,
     ):
+        """
+        Set the root and parent information on a model, recurse into its fields, and run its validators.
+
+        Parameters
+        ----------
+        model_level
+            The model to fill in.
+        parents
+            Names of the parent items of ``model_level``.
+        errors
+            Set that validation error messages are added to.
+
+        Raises
+        ------
+        ValueError
+            If the hierarchy is nested too deeply, which indicates a possible self reference.
+        """
         self._fill_done = True
         log = logging.getLogger(__name__)
         if len(parents) > 10:
             raise ValueError(f"Possible model self reference {parents}")
         try:
+            # noinspection unresolved-references
             model_level._root_config = self
+            # noinspection unresolved-references
             model_level._parents = parents
             # noinspection PyUnresolvedReferences
             name = model_level.full_item_name()
             log.debug(f"fill_hierarchy on {name}")
         except AttributeError as e:
             log.warning(f"{parents} {repr(model_level)} is not an instance inheriting from ConfigHierarchy: {e}")
-        # noinspection PyTypeChecker
         for attr_name in model_level.__class__.model_fields:
             attr_value = getattr(model_level, attr_name)
             self.fill_hierarchy_any_type(
@@ -129,6 +172,14 @@ class ConfigRoot(ConfigHierarchy):
                     errors.add(f"Failed check {parents}  {qualified_name} with {repr(exc)}")
 
     def validate_model(self):
+        """
+        Fill in the config hierarchy and run all of the config hierarchy validators.
+
+        Raises
+        ------
+        ValueError
+            If any validator reported an error.
+        """
         errors = set()
         self.fill_hierarchy(
             model_level=self,
@@ -153,6 +204,32 @@ class ConfigRoot(ConfigHierarchy):
             starting_config_data: dict[str, Any] | None = None,
             ignore_file_not_found: bool = False,
     ) -> dict[str, Any]:
+        """
+        Read, merge, and process the config data from a list of loaders.
+
+        Parameters
+        ----------
+        config_data_loaders
+            The loaders to read from. Data from earlier loaders takes precedence.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        starting_config_data
+            Optional initial config data.
+        ignore_file_not_found
+            If True, log a warning when a loader can't find its file instead of raising an error.
+
+        Returns
+        -------
+        dict[str, Any]
+            The merged config data after section inheritance and value interpolation.
+
+        Raises
+        ------
+        FileNotFoundError
+            If a loader can't find its file and ``ignore_file_not_found`` is False.
+        ValueError
+            If section inheritance or value interpolation has errors.
+        """
         logging.basicConfig(level=config_load_log_level)
         log = logging.getLogger(__name__)
 
@@ -195,6 +272,26 @@ class ConfigRoot(ConfigHierarchy):
             starting_config_data: dict[str, Any] | None = None,
             ignore_file_not_found: bool = False,
     ) -> Self:
+        """
+        Build a config from the data provided by a list of config data loaders.
+
+        Parameters
+        ----------
+        config_data_loaders
+            The :class:`~config_wrangler.config_data_loaders.base_config_data_loader.BaseConfigDataLoader`
+            objects to read from. Data from earlier loaders takes precedence.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        starting_config_data
+            Optional initial config data.
+        ignore_file_not_found
+            If True, log a warning when a loader can't find its file instead of raising an error.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         config_data = cls._get_config_data_from_loaders(
             config_data_loaders=config_data_loaders,
             config_load_log_level=config_load_log_level,
@@ -211,6 +308,25 @@ class ConfigRoot(ConfigHierarchy):
             config_load_log_level: int = logging.INFO,
             **kwargs: dict[str, Any]
     ) -> Self:
+        """
+        Build a config from an ini file.
+
+        Parameters
+        ----------
+        file_name
+            Name of the ini file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         from config_wrangler.config_data_loaders.ini_config_data_loader import IniConfigDataLoader
 
         file_loader = IniConfigDataLoader(start_path=start_path, file_name=file_name)
@@ -228,6 +344,25 @@ class ConfigRoot(ConfigHierarchy):
             config_load_log_level: int = logging.INFO,
             **kwargs: dict[str, Any]
     ) -> Self:
+        """
+        Build a config from environment variables and an ini file. Environment variables take precedence over values in the file.
+
+        Parameters
+        ----------
+        file_name
+            Name of the ini file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         from config_wrangler.config_data_loaders.env_config_data_loader import EnvConfigDataLoader
         from config_wrangler.config_data_loaders.ini_config_data_loader import IniConfigDataLoader
 
@@ -247,6 +382,25 @@ class ConfigRoot(ConfigHierarchy):
             config_load_log_level: int = logging.INFO,
             **kwargs: dict[str, Any]
     ) -> Self:
+        """
+        Build a config from environment variables and a toml file. Environment variables take precedence over values in the file.
+
+        Parameters
+        ----------
+        file_name
+            Name of the toml file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         from config_wrangler.config_data_loaders.env_config_data_loader import EnvConfigDataLoader
         from config_wrangler.config_data_loaders.toml_config_data_loader import TomlConfigDataLoader
 
@@ -266,6 +420,25 @@ class ConfigRoot(ConfigHierarchy):
             config_load_log_level: int = logging.INFO,
             **kwargs: dict[str, Any]
     ) -> Self:
+        """
+        Build a config from environment variables and a yaml file. Environment variables take precedence over values in the file.
+
+        Parameters
+        ----------
+        file_name
+            Name of the yaml file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         from config_wrangler.config_data_loaders.env_config_data_loader import EnvConfigDataLoader
         from config_wrangler.config_data_loaders.yaml_config_data_loader import YamlConfigDataLoader
 
@@ -285,6 +458,28 @@ class ConfigRoot(ConfigHierarchy):
             config_load_log_level: int = logging.INFO,
             **kwargs: dict[str, Any]
     ) -> Self:
+        """
+        Build a config from environment variables and any ini, toml, and yaml files with the same base name.
+
+        Environment variables take precedence, followed by the ini, toml and yaml files in that order.
+        Files that are not found are ignored.
+
+        Parameters
+        ----------
+        file_base_name
+            Base name of the config files. The extensions ``.ini``, ``.toml`` and ``.yaml`` are added.
+        start_path
+            Directory to start looking for the files in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+
+        Returns
+        -------
+        Self
+            The new config instance.
+        """
         from config_wrangler.config_data_loaders.env_config_data_loader import EnvConfigDataLoader
         from config_wrangler.config_data_loaders.ini_config_data_loader import IniConfigDataLoader
         from config_wrangler.config_data_loaders.toml_config_data_loader import TomlConfigDataLoader

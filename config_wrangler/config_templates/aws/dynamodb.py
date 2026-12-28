@@ -22,10 +22,26 @@ class DynamoDB(AWS_Session):
 
     @property
     def resource(self) -> 'DynamoDBServiceResource':
+        """
+        Get the boto3 DynamoDB service resource.
+
+        Returns
+        -------
+        DynamoDBServiceResource
+            The boto3 DynamoDB service resource.
+        """
         return super().resource
 
     @property
     def client(self) -> 'DynamoDBClient':
+        """
+        Get the boto3 DynamoDB client.
+
+        Returns
+        -------
+        DynamoDBClient
+            The boto3 DynamoDB client.
+        """
         return super().client
 
     def get_dynamo_table(
@@ -33,6 +49,22 @@ class DynamoDB(AWS_Session):
             dynamo_table_name,
             region_name: str = None
     ) -> 'Table':
+        """
+        Get a boto3 DynamoDB table object by name.
+
+        Parameters
+        ----------
+        dynamo_table_name : str
+            Name of the DynamoDB table.
+        region_name : str, optional
+            Deprecated and ignored. Use the ``region_name`` attribute of this object instead.
+            A warning is issued if it is provided.
+
+        Returns
+        -------
+        Table
+            The boto3 DynamoDB table.
+        """
         if region_name is not None:
             warnings.warn(
                 "DynamoDB.get_dynamo_table argument region_name is deprecated. "
@@ -53,6 +85,21 @@ class DynamoDB(AWS_Session):
             dynamo_table: 'Table',
             scan_args_list: Iterable[dict],
     ) -> Iterable[dict]:
+        """
+        Query a DynamoDB table, yielding every item and following pagination.
+
+        Parameters
+        ----------
+        dynamo_table : Table
+            The boto3 DynamoDB table to query.
+        scan_args_list : Iterable[dict]
+            One dictionary of keyword arguments for ``Table.query`` per query to run.
+
+        Yields
+        ------
+        dict
+            Each item returned by the queries.
+        """
         log = logging.getLogger('DynamoDB')
         start_time = timeit.default_timer()
         page = 1
@@ -77,6 +124,25 @@ class DynamoDB(AWS_Session):
             scan_args_list: Iterable[dict],
             region_name: str = None,  # Deprecated
     ) -> Iterable[dict]:
+        """
+        Query a DynamoDB table by name, yielding every item.
+
+        See :meth:`get_dynamo_table` and :meth:`query_dynamo_table`.
+
+        Parameters
+        ----------
+        dynamo_table_name : str
+            Name of the DynamoDB table.
+        scan_args_list : Iterable[dict]
+            One dictionary of keyword arguments for ``Table.query`` per query to run.
+        region_name : str, optional
+            Deprecated and ignored. Use the ``region_name`` attribute of this object instead.
+
+        Yields
+        ------
+        dict
+            Each item returned by the queries.
+        """
         dynamo_table = self.get_dynamo_table(dynamo_table_name, region_name=region_name)
         yield from self.query_dynamo_table(dynamo_table, scan_args_list)
 
@@ -84,6 +150,19 @@ class DynamoDB(AWS_Session):
         self,
         dynamo_table: 'Table',
     ) -> Iterator[dict]:
+        """
+        Scan a DynamoDB table, yielding every item and following pagination.
+
+        Parameters
+        ----------
+        dynamo_table : Table
+            The boto3 DynamoDB table to scan.
+
+        Yields
+        ------
+        dict
+            Each item in the table.
+        """
         log = logging.getLogger('DynamoDB')
         start_time = timeit.default_timer()
         tbl_data = dynamo_table.scan()
@@ -105,6 +184,23 @@ class DynamoDB(AWS_Session):
             dynamo_table_name: str,
             region_name: str = None  # Deprecated
     ) -> Iterable[dict]:
+        """
+        Scan a DynamoDB table by name, yielding every item.
+
+        See :meth:`get_dynamo_table` and :meth:`scan_dynamo_table`.
+
+        Parameters
+        ----------
+        dynamo_table_name : str
+            Name of the DynamoDB table.
+        region_name : str, optional
+            Deprecated and ignored. Use the ``region_name`` attribute of this object instead.
+
+        Yields
+        ------
+        dict
+            Each item in the table.
+        """
         dynamo_table = self.get_dynamo_table(dynamo_table_name, region_name=region_name)
         yield from self.scan_dynamo_table(dynamo_table)
 
@@ -113,6 +209,21 @@ class DynamoDBTable(DynamoDB):
     table_name: str
 
     def get_dynamo_table(self, **kwargs) -> 'Table':
+        """
+        Get the boto3 DynamoDB table object for this configured table.
+
+        See :meth:`DynamoDB.get_dynamo_table`.
+
+        Parameters
+        ----------
+        **kwargs
+            Optional ``dynamo_table_name`` to use instead of the ``table_name`` attribute.
+
+        Returns
+        -------
+        Table
+            The boto3 DynamoDB table.
+        """
         parent_table_arg = 'dynamo_table_name'
         if parent_table_arg in kwargs and kwargs[parent_table_arg] is not None:
             return super().get_dynamo_table(dynamo_table_name=kwargs[parent_table_arg])
@@ -124,6 +235,24 @@ class DynamoDBTable(DynamoDB):
             scan_args_list: Iterable[dict],
             **kwargs
     ) -> Iterable[dict]:
+        """
+        Query this configured DynamoDB table, yielding every item.
+
+        See :meth:`DynamoDB.query_dynamo_table`.
+
+        Parameters
+        ----------
+        scan_args_list : Iterable[dict]
+            One dictionary of keyword arguments for ``Table.query`` per query to run.
+        **kwargs
+            Optional ``dynamo_table_name`` holding a boto3 table object to query instead of
+            the table named by the ``table_name`` attribute.
+
+        Returns
+        -------
+        Iterable[dict]
+            Iterator over each item returned by the queries.
+        """
         parent_table_arg = 'dynamo_table_name'
         if parent_table_arg in kwargs and kwargs[parent_table_arg] is not None:
             return super().query_dynamo_table(
@@ -140,6 +269,22 @@ class DynamoDBTable(DynamoDB):
         self,
         **kwargs
     ):
+        """
+        Scan this configured DynamoDB table.
+
+        See :meth:`DynamoDB.scan_dynamo_table`.
+
+        Parameters
+        ----------
+        **kwargs
+            Optional ``dynamo_table`` holding a boto3 table object to scan instead of
+            the table named by the ``table_name`` attribute.
+
+        Returns
+        -------
+        Iterator[dict]
+            Iterator over each item in the table.
+        """
         parent_table_arg = 'dynamo_table'
         if parent_table_arg in kwargs and kwargs[parent_table_arg] is not None:
             return super().scan_dynamo_table(
@@ -151,6 +296,19 @@ class DynamoDBTable(DynamoDB):
             )
 
     def put_item(self, item: Mapping[str, Any]) -> 'PutItemOutputTableTypeDef':
+        """
+        Put an item into this configured DynamoDB table.
+
+        Parameters
+        ----------
+        item : Mapping[str, Any]
+            The item attributes, including the primary key.
+
+        Returns
+        -------
+        PutItemOutputTableTypeDef
+            The response from DynamoDB.
+        """
         return self.get_dynamo_table().put_item(Item=item)
 
     def get_connected_pynamodb(
@@ -158,6 +316,23 @@ class DynamoDBTable(DynamoDB):
         model: 'pynamodb.models.Model',
         connect_table_name: Optional[str] = None
     ) -> 'pynamodb.models.Model':
+        """
+        Create a subclass of a PynamoDB model connected using this object's credentials.
+
+        Parameters
+        ----------
+        model : pynamodb.models.Model
+            The PynamoDB model class to connect.
+        connect_table_name : Optional[str], optional
+            Table name to connect to. Defaults to the ``table_name`` attribute,
+            then to the table name in the model's ``Meta``.
+
+        Returns
+        -------
+        pynamodb.models.Model
+            A subclass of ``model`` with the region, credentials and table name set.
+            Any indexes are also re-created to point to the new subclass.
+        """
         # Optional library
         from pynamodb.indexes import Index
 

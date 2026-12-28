@@ -17,12 +17,51 @@ class SecretsManager(AWS_Session):
 
     @property
     def client(self) -> 'SecretsManagerClient':
+        """
+        Get the boto3 Secrets Manager client.
+
+        Returns
+        -------
+        SecretsManagerClient
+            The boto3 Secrets Manager client.
+        """
         return super().client
 
     def get_secret_value_response(self, secret_id: str) -> 'GetSecretValueResponseTypeDef':
+        """
+        Get the full Secrets Manager response for a secret.
+
+        Parameters
+        ----------
+        secret_id : str
+            Name or ARN of the secret.
+
+        Returns
+        -------
+        GetSecretValueResponseTypeDef
+            The response from the Secrets Manager get_secret_value call.
+        """
         return self.client.get_secret_value(SecretId=secret_id)
 
     def get_secret_value_by_id(self, secret_id: str) -> str:
+        """
+        Get the string value of a secret.
+
+        Parameters
+        ----------
+        secret_id : str
+            Name or ARN of the secret.
+
+        Returns
+        -------
+        str
+            The ``SecretString`` of the secret.
+
+        Raises
+        ------
+        ValueError
+            If the secret does not have a ``SecretString`` (it may be binary).
+        """
         response = self.get_secret_value_response(secret_id=secret_id)
         try:
             return response['SecretString']
@@ -30,6 +69,24 @@ class SecretsManager(AWS_Session):
             raise ValueError(f"{secret_id} did not have SecretString. Maybe it's binary?")
 
     def get_secret_value_bytes_by_id(self, secret_id: str) -> bytes:
+        """
+        Get the binary value of a secret.
+
+        Parameters
+        ----------
+        secret_id : str
+            Name or ARN of the secret.
+
+        Returns
+        -------
+        bytes
+            The ``SecretBinary`` of the secret.
+
+        Raises
+        ------
+        ValueError
+            If the secret does not have a ``SecretBinary`` (it may be a string).
+        """
         response = self.get_secret_value_response(secret_id=secret_id)
         try:
             return response['SecretBinary']
@@ -41,7 +98,27 @@ class SecretValue(SecretsManager):
     secret_id: str
 
     def get_secret_value(self) -> str:
+        """
+        Get the string value of the configured secret.
+
+        See :meth:`SecretsManager.get_secret_value_by_id`.
+
+        Returns
+        -------
+        str
+            The ``SecretString`` of the secret named by ``secret_id``.
+        """
         return self.get_secret_value_by_id(secret_id=self.secret_id)
 
     def get_secret_value_bytes(self) -> bytes:
+        """
+        Get the binary value of the configured secret.
+
+        See :meth:`SecretsManager.get_secret_value_bytes_by_id`.
+
+        Returns
+        -------
+        bytes
+            The ``SecretBinary`` of the secret named by ``secret_id``.
+        """
         return self.get_secret_value_bytes_by_id(secret_id=self.secret_id)

@@ -16,6 +16,24 @@ class PasswordSource(StrEnum):
 
 
 def _check_password_source(value: Any) -> PasswordSource:
+    """
+    Convert a value (case-insensitive name) into a :class:`PasswordSource`.
+
+    Parameters
+    ----------
+    value : Any
+        The value to convert. Strings are upper-cased before being looked up by member name.
+
+    Returns
+    -------
+    PasswordSource
+        The matching :class:`PasswordSource` member.
+
+    Raises
+    ------
+    KeyError
+        If ``value`` is not the name of a :class:`PasswordSource` member.
+    """
     if isinstance(value, str):
         value = value.upper()
     return PasswordSource[value]

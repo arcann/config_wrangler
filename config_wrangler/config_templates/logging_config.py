@@ -72,6 +72,19 @@ class LoggingConfig(ConfigHierarchy):
 
     @model_validator(mode='after')
     def _validate_logging(self):
+        """
+        Validate that a `log_folder` is provided when a `log_file_name` is set.
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.logging_config.LoggingConfig`
+            This instance (as required by a pydantic ``after`` model validator).
+
+        Raises
+        ------
+        ValueError
+            If `log_file_name` is set but `log_folder` is not.
+        """
         if self.log_file_name is not None:
             if self.log_folder is None:
                 raise ValueError(f"{self.full_item_name()} log_file_name set but no log_folder provided")
@@ -94,6 +107,12 @@ class LoggingConfig(ConfigHierarchy):
             The part of the log file name after the date
         date_time_format: str
             Optional. The date time format to use. Defaults to '_%Y_%m_%d_at_%H_%M_%S'
+
+        Returns
+        -------
+        str
+            The log file name: the prefix, the current date and time formatted with
+            `date_time_format`, and the suffix.
         """
         return f"{log_file_prefix}{datetime.now().strftime(date_time_format)}{log_file_suffix}"
 
@@ -103,6 +122,33 @@ class LoggingConfig(ConfigHierarchy):
             add_date_to_log_file_name: bool = None,
             log_file_suffix: str = '.log',
     ) -> logging.Handler:
+        """
+        Create a log file handler based on the configuration and add it to the root logger.
+
+        Parameters
+        ----------
+        log_file_prefix : str, optional
+            The part of the log file name before the date (and suffix). If None, the
+            `log_file_name` setting is used as the full file name.
+        add_date_to_log_file_name : bool, optional
+            Should the current date and time be added to the log file name when
+            `log_file_prefix` is provided? If None, the `add_date_to_log_file_name` setting
+            is used. If that is also None, the date is added unless `log_file_rotation_class`
+            is ``TimedRotatingFileHandler``.
+        log_file_suffix : str, default '.log'
+            The part of the log file name after the date. Only used when `log_file_prefix` is provided.
+
+        Returns
+        -------
+        logging.Handler
+            The new file handler (already added to the root logger), or None if no log file
+            name is defined.
+
+        Raises
+        ------
+        ValueError
+            If `log_file_rotation_class` is not a supported value.
+        """
         log = logging.getLogger(__name__)
         root_logger = logging.getLogger()
         if add_date_to_log_file_name is None:
@@ -178,6 +224,14 @@ class LoggingConfig(ConfigHierarchy):
         return file_handler
 
     def remove_log_handler(self, handler: logging.Handler):
+        """
+        Remove a log handler from the root logger and close it.
+
+        Parameters
+        ----------
+        handler : logging.Handler
+            The handler to remove. If None, nothing is removed.
+        """
         log = logging.getLogger(__name__)
         if handler is not None:
             if self.trace_logging_setup:
@@ -196,6 +250,26 @@ class LoggingConfig(ConfigHierarchy):
             add_date_to_log_file_name: bool = False,
             log_file_suffix: str = '.log',
     ):
+        """
+        Context manager that adds a log file handler on entry and removes it on exit.
+
+        Parameters
+        ----------
+        log_file_prefix : str, optional
+            The part of the log file name before the date (and suffix).
+            See :meth:`add_log_file_handler`.
+        add_date_to_log_file_name : bool, default False
+            Should the current date and time be added to the log file name?
+            See :meth:`add_log_file_handler`.
+        log_file_suffix : str, default '.log'
+            The part of the log file name after the date.
+
+        Yields
+        ------
+        logging.Handler
+            The file handler created by :meth:`add_log_file_handler` (None if no log
+            file name is defined).
+        """
         log_file_handler = self.add_log_file_handler(
             log_file_prefix=log_file_prefix,
             add_date_to_log_file_name=add_date_to_log_file_name,
@@ -208,6 +282,12 @@ class LoggingConfig(ConfigHierarchy):
             self.remove_log_handler(log_file_handler)
 
     def setup_log_levels(self):
+        """
+        Set the levels of the loggers listed in `log_levels`.
+
+        Existing loggers that are not listed, but whose names start with the name of
+        a listed logger, are set to the effective level of that listed logger.
+        """
         configured_loggers = dict()
         root_logger = logging.getLogger()
 
@@ -263,19 +343,46 @@ class LoggingConfig(ConfigHierarchy):
 
     def setup_logging(
             self,
-            log_file_prefix: str = None,
-            add_date_to_log_file_name: bool = None,
+            log_file_prefix: str | None = None,
+            add_date_to_log_file_name: bool | None = None,
             log_file_suffix: str = '.log',
             console_output=None,
             use_log_file_setting=True,
-    ):
+            force_setup: bool = False,
+    ) -> logging.FileHandler | None:
         """
         Setup logging based on configuration.
+
+        Parameters
+        ----------
+        log_file_prefix : str, optional
+            The part of the log file name before the date (and suffix).
+            See :meth:`add_log_file_handler`.
+        add_date_to_log_file_name : bool, optional
+            Should the current date and time be added to the log file name?
+            See :meth:`add_log_file_handler`.
+        log_file_suffix : str, default '.log'
+            The part of the log file name after the date.
+        console_output : file-like, optional
+            Stream to send all console output to. If None, errors go to ``sys.stderr``
+            and everything else goes to ``sys.stdout``.
+        use_log_file_setting : bool, default True
+            Should the log file settings be used to add a log file handler? If False,
+            a log file handler is only added when `log_file_prefix` is provided.
+        force_setup : bool, default False
+            Setup logging again even if it was already set up.
+
+        Returns
+        -------
+        logging.FileHandler or None
+            The log file handler, or None if there is no log file. If logging was already set up
+            (and `force_setup` is False) then the first existing file handler of the root logger
+            is returned.
         """
 
         root_logger = logging.getLogger()
 
-        if not hasattr(root_logger, 'config_wrangler_setup_done'):
+        if not hasattr(root_logger, 'config_wrangler_setup_done') or force_setup:
             # Store info that we have already setup logging in the root logger.
             # This could be stored in the config, it would be too easy for methods to open
             # their own configs and thus will not know the logging had already been set up.
@@ -313,6 +420,19 @@ class LoggingConfig(ConfigHierarchy):
 
             # define a filter for non-error messages
             def non_error(record):
+                """
+                Reject log records with a level of exactly ERROR.
+
+                Parameters
+                ----------
+                record : logging.LogRecord
+                    The log record being filtered.
+
+                Returns
+                -------
+                bool
+                    False for ERROR level records, True otherwise.
+                """
                 return record.levelno != logging.ERROR
 
             # Errors go to console_error_log above, so we don't want them here as well
@@ -347,3 +467,9 @@ class LoggingConfig(ConfigHierarchy):
                 if self.trace_logging_setup:
                     log.info('use_log_file_setting = False. setup_log_file not called.')
                 return None
+        else:
+            # Find log handler to return
+            for handler in root_logger.handlers:
+                if isinstance(handler, logging.FileHandler):
+                    return handler
+            return None

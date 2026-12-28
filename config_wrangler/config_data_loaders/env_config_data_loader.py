@@ -14,12 +14,50 @@ class EnvConfigDataLoader(BaseConfigDataLoader):
     Made to fit into ConfigLoader approach with nested models.
     """
 
-    def __init__(self, env_prefix: str = None, config_data_dict: Dict[str, Any] = None, **kwargs):
+    def __init__(self, env_prefix: str | None = None, config_data_dict: Dict[str, Any] | None = None, **kwargs):
+        """
+        Create a loader that reads config values from environment variables.
+
+        Parameters
+        ----------
+        env_prefix
+            Optional prefix required on environment variable names. Defaults to no prefix.
+        config_data_dict
+            Optional dictionary of initial config data. See :meth:`BaseConfigDataLoader.__init__`.
+        **kwargs
+            Additional initial config data values (field name to value).
+        """
         super().__init__(config_data_dict=config_data_dict, **kwargs)
         self.env_prefix = env_prefix or ''
         self.log = logging.getLogger(__name__)
 
+    def __str__(self) -> str:
+        keys = ', '.join(self._init_config_data.keys())
+        return f"{self.__class__.__module__}.{self.__class__.__name__}({self.env_prefix=}, {keys})"
+
     def read_config_data(self, model: type[ConfigRoot]) -> MutableMapping:
+        """
+        Read config data from environment variables that match the fields of the model.
+
+        Implements :meth:`BaseConfigDataLoader.read_config_data`.
+        Values already in the initial config data are not overridden.
+
+        Parameters
+        ----------
+        model
+            The :class:`~config_wrangler.config_root.ConfigRoot` subclass whose fields are matched
+            against environment variable names (case-insensitive).
+
+        Returns
+        -------
+        MutableMapping
+            The initial config data plus any values found in the environment.
+
+        Raises
+        ------
+        ValueError
+            If more than one environment variable matches the same field.
+        """
         config_data = deepcopy(self._init_config_data)
 
         env_vars = {k.lower(): v for k, v in os.environ.items()}
@@ -32,6 +70,7 @@ class EnvConfigDataLoader(BaseConfigDataLoader):
             field_possible_names = [field_info.serialization_alias, field_info.alias, field_name]
 
             # Search for env var named directly after the prefix + field (it would apply to that field in ANY section)
+            # noinspection non-overlapping-comparison
             if self.env_prefix is not None and self.env_prefix != '':
                 for env_name in field_possible_names:
                     if env_name is not None:
@@ -61,6 +100,7 @@ class EnvConfigDataLoader(BaseConfigDataLoader):
                     env_val = env_vars[env_var]
 
             if has_sub_fields(field_info.annotation):
+                # noinspection bad-assignment
                 env_val = match_config_data_to_field(
                     field_name=field_name,
                     field_info=field_info,

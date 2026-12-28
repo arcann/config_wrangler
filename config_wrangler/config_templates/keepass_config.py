@@ -39,6 +39,29 @@ class KeepassConfig(ConfigHierarchy):
     _keepass_credentials = PrivateAttr(default=None)
 
     def open_database(self, force_refresh: bool = False) -> 'pykeepass.PyKeePass':
+        """
+        Open the keepass database (if it is not already open).
+
+        The password used to decrypt the database is retrieved using
+        :class:`~config_wrangler.config_templates.credentials.Credentials`
+        built from this config's settings.
+
+        Parameters
+        ----------
+        force_refresh : bool, default False
+            Open the database again even if it was already opened.
+
+        Returns
+        -------
+        pykeepass.PyKeePass
+            The opened keepass database.
+
+        Raises
+        ------
+        ValueError
+            If `password_source` is ``KEYRING`` and `keyring_user_id` or `keyring_section`
+            is not set, or if the database cannot be opened.
+        """
         if self._db is None or force_refresh:
             # noinspection PyUnresolvedReferences
             from pykeepass import PyKeePass
@@ -66,6 +89,19 @@ class KeepassConfig(ConfigHierarchy):
         return self._db
 
     def get_group_contents(self, group: str) -> Iterable['pykeepass.entry.Entry']:
+        """
+        Get the entries of the keepass groups with a given name.
+
+        Parameters
+        ----------
+        group : str
+            The name of the group (case-insensitive).
+
+        Returns
+        -------
+        Iterable[pykeepass.entry.Entry]
+            The entries in all groups whose name matches `group`.
+        """
         kp = self.open_database()
         results = list()
         for group_object in kp.groups:
@@ -75,6 +111,19 @@ class KeepassConfig(ConfigHierarchy):
         return results
 
     def get_group_list_contents(self, group_list: Iterable[str]) -> Iterable['pykeepass.entry.Entry']:
+        """
+        Get the entries of all of the keepass groups in a list of group names.
+
+        Parameters
+        ----------
+        group_list : Iterable[str]
+            The names of the groups (case-insensitive). Duplicates are ignored.
+
+        Returns
+        -------
+        Iterable[pykeepass.entry.Entry]
+            The combined entries of the groups (see :meth:`get_group_contents`).
+        """
         results = list()
         # Make a unique set of lower case group names
         group_set = {g.lower() for g in group_list}
@@ -84,12 +133,49 @@ class KeepassConfig(ConfigHierarchy):
 
     @staticmethod
     def _get_entry_str_value(entry_value: Any) -> str:
+        """
+        Convert a keepass entry value to a string.
+
+        Parameters
+        ----------
+        entry_value : Any
+            The value of an entry attribute (such as the title or user name).
+
+        Returns
+        -------
+        str
+            An empty string if `entry_value` is None, otherwise ``str(entry_value)``.
+        """
         if entry_value is None:
             return ''
         else:
             return str(entry_value)
 
     def get_password(self, group: Optional[str], title: Optional[str], user_id: Optional[str]):
+        """
+        Get a password from the keepass database.
+
+        Parameters
+        ----------
+        group : str, optional
+            The name of the group to search (case-insensitive). Any alternate names for the group
+            (see `alternate_group_names`) are also searched. If None, `default_group` is used.
+        title : str, optional
+            If provided, only entries with this title (case-insensitive) are matched.
+        user_id : str, optional
+            If provided, only entries with this user name (case-insensitive) are matched.
+
+        Returns
+        -------
+        str
+            The password of the single matching entry.
+
+        Raises
+        ------
+        ValueError
+            If `group` and `default_group` are both None, or if there is not exactly one
+            matching entry.
+        """
         if group is None:
             if self.default_group is not None:
                 group = self.default_group

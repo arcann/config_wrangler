@@ -17,6 +17,21 @@ class TomlConfigDataLoader(FileConfigDataLoader):
             file_name: str,
             start_path: Path | str | None = None,
     ):
+        """
+        Create a loader that reads config data from toml files.
+
+        Parameters
+        ----------
+        file_name
+            Name of the config file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+
+        Raises
+        ------
+        RuntimeError
+            If the ``toml`` package is not installed.
+        """
         super().__init__(
             start_path=start_path,
             file_name=file_name,
@@ -29,6 +44,21 @@ class TomlConfigDataLoader(FileConfigDataLoader):
         self.toml = toml
 
     def _read_file(self, file_path: Path) -> MutableMapping:
+        """
+        Read a toml file.
+
+        Implements :meth:`FileConfigDataLoader._read_file`.
+
+        Parameters
+        ----------
+        file_path
+            Path of the toml file to read.
+
+        Returns
+        -------
+        MutableMapping
+            The contents of the toml file.
+        """
         self.log.info(f"Reading {file_path}")
         self.files_read.append(file_path)
         with file_path.open('rt', encoding='utf8') as toml_content:
@@ -36,6 +66,16 @@ class TomlConfigDataLoader(FileConfigDataLoader):
         return config_data
 
     def save_config_data(self, config_data: ConfigRoot):
+        """
+        Save config data to a toml file.
+
+        Implements :meth:`BaseConfigDataLoader.save_config_data`.
+
+        Parameters
+        ----------
+        config_data
+            The config model instance to save.
+        """
         file_path = Path(self.start_path, self.file_name)
         config_data_toml_ready = TomlConfigDataLoader.prepare_config_data_for_save(config_data)
         with file_path.open('wt', encoding='utf8') as config_file:
@@ -44,6 +84,20 @@ class TomlConfigDataLoader(FileConfigDataLoader):
 
     @staticmethod
     def format_value_for_save(field_value):
+        """
+        Convert a value to a type that can be written to a toml file.
+
+        Parameters
+        ----------
+        field_value
+            The value to convert.
+
+        Returns
+        -------
+        object
+            The value unchanged if toml supports its type (bool, int, float, date and time types),
+            bytes decoded as UTF-8, dictionaries with each value converted, or otherwise the value as a string.
+        """
         if isinstance(field_value, bool):
             pass
         elif isinstance(field_value, int):
@@ -78,6 +132,23 @@ class TomlConfigDataLoader(FileConfigDataLoader):
 
     @staticmethod
     def prepare_config_data_for_save(config: BaseModel, default_delimiter='\n', parents=None) -> dict:
+        """
+        Convert a config model into a dictionary ready to be saved as a toml file.
+
+        Parameters
+        ----------
+        config
+            The config model (or sub-model) to convert.
+        default_delimiter
+            Not used by toml. Kept for consistency with the other loaders.
+        parents
+            Names of the parent sections of ``config``. Defaults to no parents.
+
+        Returns
+        -------
+        dict
+            The field values of ``config`` converted with :meth:`format_value_for_save`.
+        """
         if parents is None:
             parents = []
         config_data_dict = config.model_dump()

@@ -38,6 +38,21 @@ class ConfigHierarchy(BaseModel):
         Raises ValidationError if the input data cannot be parsed to form a valid model.
 
         Uses something other than `self` the first arg to allow "self" as a settable attribute
+
+        Parameters
+        ----------
+        __pydantic_self__ : :class:`~config_wrangler.config_templates.config_hierarchy.ConfigHierarchy`
+            The instance being initialized (named this way instead of `self`).
+        **data : Any
+            Keyword arguments used to populate the model fields. Any keys that match
+            the private attributes (``_root_config``, ``_parents``, ``_name_map``)
+            are removed from the data before validation and set directly on the
+            instance after the model has been initialized.
+
+        Raises
+        ------
+        ValidationError
+            If the input data cannot be parsed to form a valid model.
         """
         private_holding = dict()
         for attr in private_attrs:
@@ -68,6 +83,14 @@ class ConfigHierarchy(BaseModel):
             setattr(__pydantic_self__, attr, attr_value)
 
     def _private_attr_dict(self) -> dict:
+        """
+        Get the values of the hierarchy private attributes (``_root_config``, ``_parents``, ``_name_map``).
+
+        Returns
+        -------
+        dict
+            Mapping of private attribute name to its current value (``None`` if not set).
+        """
         return {
             attr: getattr(self, attr, None) for attr in private_attrs
         }
@@ -76,6 +99,22 @@ class ConfigHierarchy(BaseModel):
             self,
             exclude: Set[str] | None = None,
     ) -> Dict[str, Any]:
+        """
+        Build a dictionary of values suitable for creating a new instance of this class.
+
+        Includes the model fields (from ``model_dump``) and the private attributes
+        (see :meth:`_private_attr_dict`).
+
+        Parameters
+        ----------
+        exclude : Set[str], optional
+            Names of attributes to leave out of the result.
+
+        Returns
+        -------
+        Dict[str, Any]
+            Mapping of attribute name to value.
+        """
         d = self.model_dump()
         d.update(**self._private_attr_dict())
         if exclude is not None:
@@ -87,6 +126,20 @@ class ConfigHierarchy(BaseModel):
     def full_item_name(self, item_name: str | None = None, delimiter: str = ' -> '):
         """
         The fully qualified name of this config item in the config hierarchy.
+
+        Parameters
+        ----------
+        item_name : str, optional
+            Name of an item (such as a field) within this config item to append to the
+            end of the fully qualified name.
+        delimiter : str, default ' -> '
+            Delimiter placed between the names in the hierarchy.
+
+        Returns
+        -------
+        str
+            The names of this item's parents (or the class name if the parents have not
+            been set), plus ``item_name`` if given, joined by ``delimiter``.
         """
         if self._parents == self._DEFAULT_PARENTS:
             parents = [self.__class__.__name__]
@@ -103,10 +156,39 @@ class ConfigHierarchy(BaseModel):
         """
         Children classes can provide translation logic to allow older config files to be used
         with newer config class definitions.
+
+        Parameters
+        ----------
+        config_data : MutableMapping
+            The raw configuration data for this config item.
+
+        Returns
+        -------
+        MutableMapping
+            The (possibly modified) configuration data. The base implementation returns
+            ``config_data`` unchanged.
         """
         return config_data
 
     def __getitem__(self, section):
+        """
+        Get a child section of this config item as a dictionary.
+
+        Parameters
+        ----------
+        section : str
+            Name of the attribute (child section) to get.
+
+        Returns
+        -------
+        dict
+            The child section's values as a dictionary.
+
+        Raises
+        ------
+        KeyError
+            If this config item has no attribute named ``section``.
+        """
         try:
             section_obj = getattr(self, section)
             return section_obj.dict()
@@ -119,11 +201,28 @@ class ConfigHierarchy(BaseModel):
         For any programmatically created config objects this is required so that the
         new object 'knows' where it lives in the hierarchy -- most importantly so that
         it can find the hierarchies root object.
+
+        Parameters
+        ----------
+        name : str
+            Name of the child within this config (appended to this config's parents).
+        child_object : :class:`~config_wrangler.config_templates.config_hierarchy.ConfigHierarchy`
+            The config item that is being added as a child of this config.
         """
         child_object._parents = self._parents + [name]
         child_object._root_config = self._root_config
 
     def set_as_child(self, name: str, other_config_item: 'ConfigHierarchy'):
+        """
+        Set this configuration as a child (deprecated; use :meth:`add_child` instead).
+
+        Parameters
+        ----------
+        name : str
+            Name of the child within this config.
+        other_config_item : :class:`~config_wrangler.config_templates.config_hierarchy.ConfigHierarchy`
+            The config item that is being added as a child of this config.
+        """
         warnings.warn(
             'The `set_as_child` method is deprecated; use `add_child` instead.',
             DeprecationWarning,
@@ -136,6 +235,17 @@ class ConfigHierarchy(BaseModel):
         """
         Copy this configuration. Useful when you need to programmatically modify a
         configuration without modifying the original base configuration.
+
+        Parameters
+        ----------
+        copied_by : str, default 'get_copy'
+            Name used for the copy in the hierarchy (see :meth:`add_child`).
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.config_hierarchy.ConfigHierarchy`
+            A shallow copy of this config item. If this item cannot be added as a child
+            (see :meth:`add_child`), the copy is made its own root.
         """
         new_instance = self.model_copy(deep=False)
         try:
@@ -150,6 +260,12 @@ class ConfigHierarchy(BaseModel):
         """
         Iterate through the values, but hide any password (_private_value_atts)
         values in this output.  Passwords should be directly accessed by attribute name.
+
+        Yields
+        ------
+        Tuple[str, Any]
+            Pairs of field name and value. Non-None values of any field in
+            ``_private_value_atts`` are replaced by ``'********'``.
         """
         for key, value in super().__iter__():
             if key in self._private_value_atts and value is not None:
@@ -162,7 +278,24 @@ class ConfigHierarchy(BaseModel):
             mode: Literal['json', 'python'] | str = 'python',
             exclude: Set[str] | None = None,
     ) -> dict[str, Any]:
+        """
+        Dump this config item to a dictionary, hiding any password (_private_value_atts) values.
 
+        Child config items are dumped recursively.
+
+        Parameters
+        ----------
+        mode : str, default 'python'
+            If ``'json'``, each non-config value is converted to a JSON string.
+            Otherwise values are returned as is.
+        exclude : Set[str], optional
+            Names of attributes to leave out of the result (applied at every level).
+
+        Returns
+        -------
+        dict[str, Any]
+            Mapping of field name to value (or nested dict for child config items).
+        """
         result = dict()
 
         if exclude is None:

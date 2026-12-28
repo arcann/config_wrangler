@@ -222,9 +222,25 @@ class SQLAlchemyDatabase(Credentials):
     _private_value_atts: set[str] = PrivateAttr(default={'password', 'aws_secret_access_key'})
 
     def __repr__(self):
+        """
+        Get the representation of this config, using :meth:`Credentials.__repr__`.
+
+        Returns
+        -------
+        str
+            The representation of this config.
+        """
         return Credentials.__repr__(self)
 
     def __str__(self):
+        """
+        Get the database URI of this config as a string.
+
+        Returns
+        -------
+        str
+            The string form of the URI from :meth:`get_uri`.
+        """
         return str(self.get_uri())
 
     # Note the order of decorators matters!
@@ -232,6 +248,28 @@ class SQLAlchemyDatabase(Credentials):
     @model_validator(mode="before")
     @classmethod
     def translate(cls, values):
+        """
+        Translate older config setting names to the current names and normalize some settings.
+
+        Runs before the model is validated. Deprecated setting names are replaced (with a warning),
+        sqlite configs get placeholder `user_id` and `host` values, and `create_engine_args`
+        given as a multi-line string of ``name=value`` lines is converted to a dictionary.
+
+        Parameters
+        ----------
+        values : dict
+            The raw input values for the model.
+
+        Returns
+        -------
+        dict
+            The translated values.
+
+        Raises
+        ------
+        ValueError
+            If `values` is not a dict, or if `host` is missing for a non-sqlite dialect.
+        """
         if not isinstance(values, dict):
             raise ValueError(f"translate values: {values} must be a dict not {type(values)}")
 
@@ -277,6 +315,22 @@ class SQLAlchemyDatabase(Credentials):
 
     @model_validator(mode='after')
     def check_model(self):
+        """
+        Validate the credentials settings, except for sqlite where the password checks are bypassed.
+
+        Overrides :meth:`Credentials.check_model`.
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.sqlalchemy_database.SQLAlchemyDatabase`
+            This instance (as required by a pydantic ``after`` model validator).
+
+        Raises
+        ------
+        ValueError
+            If `use_get_cluster_credentials` is True and `rs_cluster_id` is None, or if the
+            credentials check fails.
+        """
         if self.dialect == 'sqlite':
             # Bypass password checks
             return self
@@ -288,6 +342,21 @@ class SQLAlchemyDatabase(Credentials):
             return Credentials.check_model(self)
 
     def get_password(self) -> str:
+        """
+        Get the password for this database.
+
+        Overrides :meth:`Credentials.get_password` so that a missing password is not an error for sqlite.
+
+        Returns
+        -------
+        str
+            The password, or None if it could not be found and the dialect is sqlite.
+
+        Raises
+        ------
+        ValueError
+            If the password cannot be found and the dialect is not sqlite.
+        """
         try:
             return super().get_password()
         except ValueError:
@@ -299,6 +368,14 @@ class SQLAlchemyDatabase(Credentials):
 
     @staticmethod
     def _now():
+        """
+        Get the current time.
+
+        Returns
+        -------
+        datetime.datetime
+            The current time as a timezone aware (UTC) datetime.
+        """
         return datetime.now(timezone.utc)
 
     def get_cluster_credentials(self) -> Tuple[str, str]:
@@ -412,6 +489,14 @@ class SQLAlchemyDatabase(Credentials):
         return new_credentials['DbUser'], new_credentials['DbPassword']
 
     def _get_connector(self) -> str:
+        """
+        Get the SQLAlchemy connector name (the drivername part of the URI).
+
+        Returns
+        -------
+        str
+            The `dialect`, or ``dialect+driver`` if `driver` is set.
+        """
         if self.driver is None:
             return self.dialect
         else:
@@ -555,6 +640,18 @@ class SQLAlchemyDatabase(Credentials):
                 def engine_do_connect(**kw):
                     """
                     listen for the 'do_connect' event
+
+                    Parameters
+                    ----------
+                    **kw : Any
+                        Named arguments of the SQLAlchemy ``do_connect`` event (such as ``cparams``).
+                        If the Redshift credentials have expired, new ones are retrieved with
+                        :meth:`get_cluster_credentials` and put into ``kw['cparams']``.
+
+                    Returns
+                    -------
+                    None
+                        Always None, to allow control to pass to the next event handler.
                     """
                     # from bi_etl.utility import dict_to_str
                     # print(dict_to_str(kw))
@@ -579,6 +676,21 @@ class SQLAlchemyDatabase(Credentials):
                 def receive_checkout(dbapi_connection, connection_record, connection_proxy):
                     """
                     listen for the 'checkout' event
+
+                    Parameters
+                    ----------
+                    dbapi_connection : Any
+                        The DBAPI connection being checked out of the pool.
+                    connection_record : sqlalchemy.pool.ConnectionPoolEntry
+                        The pool record for the connection (unused).
+                    connection_proxy : sqlalchemy.pool.PoolProxiedConnection
+                        The proxied connection (unused).
+
+                    Raises
+                    ------
+                    DisconnectionError
+                        If the Redshift credentials have expired or a ``SELECT 1`` ping on the
+                        connection fails.
                     """
                     if self._now() >= self._rs_credential_expiry:
                         log.debug(
@@ -609,6 +721,20 @@ class SQLAlchemyDatabase(Credentials):
                     listen for the 'engine_connect' event
 
                     Note: *args is required to receive the v1.4 branch argument
+
+                    Parameters
+                    ----------
+                    connection : sqlalchemy.engine.Connection
+                        The connection that was just created by the engine.
+                    *args : Any
+                        Additional positional arguments (such as the v1.4 branch argument). Unused.
+                    **kwargs : Any
+                        Additional keyword arguments. Unused.
+
+                    Raises
+                    ------
+                    DBAPIError
+                        If the ping fails and the connection was not invalidated.
                     """
                     log.debug(
                         f'engine_connect: Creds expire {self._rs_credential_expiry}'
@@ -660,6 +786,18 @@ class SQLAlchemyDatabase(Credentials):
                 def handle_exception(context: ExceptionContext) -> None:
                     """
                     sqlalchemy-redshift Version: 1.0.0 does not catch IAM Authentication errors as disconnection errors
+
+                    Parameters
+                    ----------
+                    context : sqlalchemy.engine.ExceptionContext
+                        The context of the error. If the error is an expired IAM Authentication
+                        token, the context is changed to mark the error as a disconnect (and to
+                        invalidate the pool) and the credentials are forced to be treated as expired.
+
+                    Returns
+                    -------
+                    None
+                        Always None, to allow other handlers to process the error.
                     """
                     log.debug(f"handle_error: {context.original_exception}")
                     if (not context.is_disconnect
@@ -689,6 +827,8 @@ class SQLAlchemyDatabase(Credentials):
 
     def raw_connection(self):
         """
+        Get a raw DBAPI connection from the underlying connection pool of the engine.
+
         Returns
         -------
         connection

@@ -25,8 +25,50 @@ CLASS_ATTRIBUTE_NAME = '__config_class__'
 
 LOG_BASE_NAME = 'config_wrangler.utils'
 
+def get_qualified_name(
+        breadcrumbs: List[str] | None,
+        name: Any
+) -> str:
+    """
+
+    Parameters
+    ----------
+    breadcrumbs:
+        List of prefix breadcrumbs
+    name:
+        Name of this element
+
+    Returns
+    -------
+    String name qualified with all breadcrumbs
+    """
+    if breadcrumbs is None:
+        return str(name)
+    else:
+        def bc(breadcrumb: Any):
+            if isinstance(breadcrumb, int):
+                return f"[{breadcrumb}]"
+            else:
+                return str(breadcrumb)
+
+        prefix = '.'.join(bc(b) for b in breadcrumbs)
+        return f'{prefix}.{name}'
+
 
 def is_union(cls):
+    """
+    Check if a type annotation is a Union (including the ``|`` operator form).
+
+    Parameters
+    ----------
+    cls : Any
+        The type annotation to check. If it is an ``Annotated`` type, the underlying type is checked.
+
+    Returns
+    -------
+    bool
+        True if the annotation is a :data:`~typing.Union` or :class:`types.UnionType`.
+    """
     origin = get_origin(cls)
     if origin is Annotated:
         origin = cls.__origin__
@@ -35,6 +77,24 @@ def is_union(cls):
 
 
 def get_union_type(cls):
+    """
+    Get the single non-None type from a Union (e.g. the ``A`` in ``Optional[A]``).
+
+    Parameters
+    ----------
+    cls : Any
+        The Union type annotation.
+
+    Returns
+    -------
+    Any
+        The only non-None type in the Union.
+
+    Raises
+    ------
+    SyntaxError
+        If the Union does not have exactly one non-None type option.
+    """
     base_type = None
     for union_cls in get_args(cls):
         if union_cls is None or union_cls is types.NoneType:
@@ -55,7 +115,32 @@ def lenient_issubclass(
         cls: Any,
         class_or_tuple: Union[Type[Any], Tuple[Type[Any], ...], Set[Type[Any]], None]
 ) -> bool:
+    """
+    Check if a type annotation is a subclass, without failing on generic aliases, unions or annotated types.
+
+    Parameters
+    ----------
+    cls : Any
+        The class or type annotation to check. Unions are checked using their single non-None type
+        (see :func:`get_union_type`) and generic aliases are checked using their origin.
+    class_or_tuple : Type[Any] | Tuple[Type[Any], ...] | Set[Type[Any]] | None
+        The class or classes to check against. A set is converted to a tuple.
+
+    Returns
+    -------
+    bool
+        True if ``cls`` is a subclass of ``class_or_tuple``.
+
+    Raises
+    ------
+    TypeError
+        If the origin type can not be determined from ``cls``
+        (unless ``cls`` is a generic alias or union, in which case False is returned).
+    """
     try:
+        if class_or_tuple is None:
+            return False
+
         if isinstance(class_or_tuple, set):
             class_or_tuple = tuple(class_or_tuple)
 
@@ -84,6 +169,24 @@ def lenient_issubclass(
 
 
 def get_inner_type(cls: Any):
+    """
+    Get the type arguments of a type annotation, looking inside a Union.
+
+    Parameters
+    ----------
+    cls : Any
+        The type annotation. For a Union, the first option is used.
+
+    Returns
+    -------
+    tuple
+        The type arguments (see :func:`typing.get_args`) of the annotation.
+
+    Raises
+    ------
+    ValueError
+        If the annotation is a Union with no contents.
+    """
     if is_union(cls):
         args_list = get_args(cls)
         for inner_cls in args_list:
@@ -94,6 +197,19 @@ def get_inner_type(cls: Any):
 
 
 def has_sub_fields(inner_type: Type):
+    """
+    Check if a type has sub-fields (is a Pydantic model).
+
+    Parameters
+    ----------
+    inner_type : Type
+        The type to check.
+
+    Returns
+    -------
+    bool
+        True if the type has ``model_fields``.
+    """
     return hasattr(inner_type, 'model_fields')
 
 
@@ -102,19 +218,60 @@ class TZFormatter(logging.Formatter):
 
     @staticmethod
     def tz_aware_converter(timestamp) -> datetime:
+        """
+        Convert a timestamp to a datetime in the local timezone.
+
+        Parameters
+        ----------
+        timestamp : float
+            Seconds since the epoch.
+
+        Returns
+        -------
+        datetime
+            A timezone aware datetime using :attr:`TZFormatter.local_timezone`.
+        """
         return datetime.fromtimestamp(timestamp, TZFormatter.local_timezone)
 
     def formatTime(self, record, datefmt=None):
+        """
+        Format the creation time of a log record using the local timezone.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The log record to get the time from.
+        datefmt : str | None
+            A :meth:`~datetime.datetime.strftime` format. If None, the default time and
+            millisecond formats of the formatter are used.
+
+        Returns
+        -------
+        str
+            The formatted time.
+        """
         dt = TZFormatter.tz_aware_converter(record.created)
         if datefmt is not None:
             result = dt.strftime(datefmt)
         else:
             time_part = dt.strftime(self.default_time_format)
+            # Note: default_msec_format = '%s,%03d'
+            assert isinstance(self.default_msec_format, str)
             result = self.default_msec_format % (time_part, record.msecs)
         return result
 
 
 def merge_configs(child: MutableMapping, parent: MutableMapping) -> None:
+    """
+    Merge sections from a parent config into a child config, without overwriting values already in the child.
+
+    Parameters
+    ----------
+    child : MutableMapping
+        The config to update in place.
+    parent : MutableMapping
+        The config to take missing sections and values from. If None, nothing is done.
+    """
     if parent is None:
         return
     for section in parent:
@@ -132,6 +289,29 @@ def resolve_variable(
         variable_name: str,
         part_delimiter: Optional[str] = None
 ) -> Any:
+    """
+    Find the value of a variable name in the config data, using a case-insensitive search of each part of the name.
+
+    Parameters
+    ----------
+    root_config_data : MutableMapping
+        The config data to search.
+    variable_name : str
+        The name of the variable. It is split into parts that are looked up one level at a time.
+    part_delimiter : str | None
+        The delimiter between the parts of the variable name.
+        If None, ':' is used if it is in the name, otherwise '.'.
+
+    Returns
+    -------
+    Any
+        The value found.
+
+    Raises
+    ------
+    ValueError
+        If any part of the variable name is not found.
+    """
     if part_delimiter is None:
         if ':' in variable_name:
             part_delimiter = ':'
@@ -156,6 +336,21 @@ def process_errors_list(
         errors_list: list[tuple[str, str]],
         function_name: str,
 ):
+    """
+    Log a list of config errors and raise an exception if there are any.
+
+    Parameters
+    ----------
+    errors_list : list[tuple[str, str]]
+        The errors found as (location, error message) tuples.
+    function_name : str
+        Name of the processing step that found the errors. Used in the log and exception messages.
+
+    Raises
+    ------
+    ValueError
+        If ``errors_list`` is not empty.
+    """
     if len(errors_list) > 0:
         log = logging.getLogger(__name__)
         log.error(f"{len(errors_list)} {function_name} config errors found:")
@@ -180,7 +375,28 @@ def interpolate_value(
         root_config_data: MutableMapping,
 ) -> str:
     """
-    Throws: ValueError if value can not be interpolated
+    Replace ``${variable}`` references in a value with the values they refer to.
+
+    Parameters
+    ----------
+    value : str
+        The value that may contain variable references.
+    container : MutableMapping
+        The container the value is in. Used to look up variables that are not found from the root
+        and variables without a section path.
+    root_config_data : MutableMapping
+        The root of the config data. Used to look up variables with a section path.
+
+    Returns
+    -------
+    str
+        The value with all variable references replaced. If the entire value is a single reference to a
+        non-string value, that value is returned as is.
+
+    Raises
+    ------
+    ValueError
+        If value can not be interpolated
     """
     if '$' not in value:
         return value
@@ -272,6 +488,27 @@ def set_container_value(
         value: Any,
         breadcrumbs: List[str] | None = None,
 ):
+    """
+    Set a value in a mapping, list or model.
+
+    Parameters
+    ----------
+    container_type : ContainerType
+        The kind of container being updated.
+    container : MutableMapping | List | BaseModel
+        The container to update.
+    attr : str | int
+        The key, index or attribute name to set.
+    value : Any
+        The value to set.
+    breadcrumbs : List[str] | None
+        The path to the container. Only used in error messages.
+
+    Raises
+    ------
+    ValueError
+        If the container type is a tuple, since it can not be updated.
+    """
     if container_type == ContainerType.Mapping:
         container[attr] = value
     elif container_type == ContainerType.List:
@@ -292,6 +529,29 @@ def process_inheritance(
         root_config_data: MutableMapping,
         breadcrumbs: List[str] | None = None,
 ) -> List[Tuple[str, str]]:
+    """
+    Fill in values from the sections named by the inherits attribute, recursing into nested containers.
+
+    Parameters
+    ----------
+    container : MutableMapping | List | BaseModel
+        The container to process. It is updated in place.
+    root_config_data : MutableMapping
+        The root of the config data. Used to find the sections to inherit from.
+    breadcrumbs : List[str] | None
+        The path to the container. Used in error messages.
+
+    Returns
+    -------
+    List[Tuple[str, str]]
+        The errors found as (location, error message) tuples. These are inherit sections that could not
+        be resolved, plus the errors found in nested containers.
+
+    Raises
+    ------
+    ValueError
+        If the container is a tuple, since it can not be updated.
+    """
     errors = []
     if breadcrumbs is None:
         breadcrumbs = []
@@ -302,14 +562,23 @@ def process_inheritance(
             del container[INHERITS_ATTRIBUTE_NAME]
             inherit_from_sections = [s.strip() for s in inherit_from_sections_str.split(',')]
             for inherit_from_section_name in inherit_from_sections:
-                inherit_from_section = resolve_variable(
-                    root_config_data=root_config_data,
-                    variable_name=inherit_from_section_name,
-                )
+                try:
+                    inherit_from_section = resolve_variable(
+                        root_config_data=root_config_data,
+                        variable_name=inherit_from_section_name,
+                    )
+                except ValueError as e:
+                    errors.append(
+                        (
+                            get_qualified_name(breadcrumbs, inherit_from_section_name),
+                            str(e),
+                        )
+                    )
+                    continue
                 sub_errors = process_inheritance(
                     container=inherit_from_section,
                     root_config_data=root_config_data,
-                    breadcrumbs=breadcrumbs + [inherit_from_section],
+                    breadcrumbs=breadcrumbs + [inherit_from_section_name],
                 )
                 errors.extend(sub_errors)
                 # Add attribute values from parent class that do not already have values
@@ -336,13 +605,22 @@ def process_inheritance(
             warnings.warn(f"Value of {attr} changed from tuple to list")
             # Convert to a list
             value = list(value)
-            set_container_value(
-                container_type=container_type,
-                container=container,
-                attr=attr,
-                value=value,
-                breadcrumbs=breadcrumbs,
-            )
+            try:
+                set_container_value(
+                    container_type=container_type,
+                    container=container,
+                    attr=attr,
+                    value=value,
+                    breadcrumbs=breadcrumbs,
+                )
+            except ValueError as e:
+                errors.append(
+                    (
+                        get_qualified_name(breadcrumbs, attr),
+                        str(e),
+                    )
+                )
+                continue
         if isinstance(value, MutableMapping) or isinstance(value, BaseModel) or isinstance(value, list):
             sub_errors = process_inheritance(
                 container=value,
@@ -358,6 +636,28 @@ def interpolate_values(
         root_config_data: MutableMapping,
         breadcrumbs: list[str] | None = None,
 ) -> List[Tuple[str, str]]:
+    """
+    Replace variable references in all string values of a container, recursing into nested containers.
+
+    Parameters
+    ----------
+    container : MutableMapping | List | BaseModel
+        The container to process. It is updated in place.
+    root_config_data : MutableMapping
+        The root of the config data. Used to look up variables.
+    breadcrumbs : list[str] | None
+        The path to the container. Used in error messages.
+
+    Returns
+    -------
+    List[Tuple[str, str]]
+        The errors found as (location, error message) tuples. See :func:`interpolate_value`.
+
+    Raises
+    ------
+    ValueError
+        If the container is a tuple, since it can not be updated.
+    """
     errors = []
     if breadcrumbs is None:
         breadcrumbs = []
@@ -419,6 +719,24 @@ def interpolate_values(
 
 
 def parse_as_literal_or_json(value: str) -> Any:
+    """
+    Parse a string as a Python literal, or if that fails, as JSON.
+
+    Parameters
+    ----------
+    value : str
+        The string to parse.
+
+    Returns
+    -------
+    Any
+        The parsed value.
+
+    Raises
+    ------
+    ConfigError
+        If the value can not be parsed as either a Python literal or JSON.
+    """
     try:
         return ast.literal_eval(value)
     except (ValueError, SyntaxError) as el:
@@ -435,6 +753,25 @@ def parse_delimited_list(
     field_info: FieldInfo,
     field_value: str
 ) -> Sequence:
+    """
+    Parse a string value into a list.
+
+    Parameters
+    ----------
+    field_name : str
+        The name of the field being parsed.
+    field_info : FieldInfo
+        The field definition. If it is a :class:`~config_wrangler.config_types.delimited_field.DelimitedListFieldInfo`
+        its delimiter is used, otherwise the delimiter is detected from the value.
+        The field annotation is used to convert values to int or float.
+    field_value : str
+        The string to parse.
+
+    Returns
+    -------
+    Sequence
+        The values found. An empty string gives an empty list.
+    """
     value = field_value.strip()
     if len(value) == 0:
         return []
@@ -468,10 +805,35 @@ def parse_delimited_list(
 
 
 def full_name(parents: List[str], field_name: str):
+    """
+    Build the dotted name of a field from its parents.
+
+    Parameters
+    ----------
+    parents : List[str]
+        The names of the sections containing the field.
+    field_name : str
+        The name of the field.
+
+    Returns
+    -------
+    str
+        The parent names and field name joined by '.'.
+    """
     return '.'.join(parents + [field_name])
 
 
 def inherit_fill(parent_config, child_config):
+    """
+    Copy keys from a parent config into a child config where the child does not already have them.
+
+    Parameters
+    ----------
+    parent_config : MutableMapping
+        The config to copy values from.
+    child_config : MutableMapping
+        The config to update in place.
+    """
     for inherit_key, inherit_value in parent_config.items():
         if inherit_key not in child_config:
             child_config[inherit_key] = inherit_value
@@ -485,6 +847,36 @@ def find_referenced_section(
         current_dict: MutableMapping,
         root_dict: MutableMapping
 ) -> MutableMapping:
+    """
+    Find the contents of a referenced section.
+
+    Parameters
+    ----------
+    field_name : str
+        The name of the field containing the reference. Used in error messages.
+    field_info : FieldInfo
+        The field definition. If it has a true ``inherit`` attribute, values from ``current_dict``
+        are also inherited.
+    parents : List[str]
+        The names of the sections containing the field.
+    section_name : str | MutableMapping
+        The name of the section (possibly dotted). If this is not a string, it is
+        assumed to already be the section contents and is returned as is.
+    current_dict : MutableMapping
+        The container holding the field. Searched for the section if it is not found in ``root_dict``.
+    root_dict : MutableMapping
+        The root of the config data. Searched first for the section.
+
+    Returns
+    -------
+    MutableMapping
+        The contents of the section.
+
+    Raises
+    ------
+    ConfigError
+        If the section does not exist.
+    """
     try:
         # noinspection PyUnresolvedReferences
         inherit = field_info.inherit
@@ -517,10 +909,14 @@ def import_class(class_path: str):
     """
     Import a class from a fully qualified string path.
 
-    Args:
-        class_path: String like "module.submodule.ClassName"
+    Parameters
+    ----------
+    class_path : str
+        String like "module.submodule.ClassName"
 
-    Returns:
+    Returns
+    -------
+    type
         The class object
 
     Example:
@@ -544,6 +940,39 @@ def build_referenced_objects(
     list_of_sections: Sequence[str],
     inner_type: type[BaseModel],
 ) -> Dict[str, BaseModel]:
+    """
+    Build model instances for a list of referenced section names.
+
+    Parameters
+    ----------
+    field_name : str
+        The name of the field containing the references.
+    field_info : FieldInfo
+        The field definition.
+    parents : List[str]
+        The names of the sections containing the field.
+    parent_container : MutableMapping
+        The container holding the field.
+    root_config_data : MutableMapping
+        The root of the config data.
+    list_of_sections : Sequence[str]
+        The names of the referenced sections.
+    inner_type : type[BaseModel]
+        The model type to build for each section. For a
+        :class:`~config_wrangler.config_types.dynamically_referenced.DynamicallyReferenced` subclass, only the
+        reference is stored. Otherwise, inheritance and interpolation are processed and the model is built
+        (using the class named by the class attribute in the section if present).
+
+    Returns
+    -------
+    Dict[str, BaseModel]
+        The instance built for each section name.
+
+    Raises
+    ------
+    ValueError
+        If the section contents fail validation.
+    """
     log = logging.getLogger(f"{LOG_BASE_NAME}.build_referenced_objects")
     section_name = None
     try:
@@ -605,6 +1034,41 @@ def match_config_data_to_field(
         root_config_data: MutableMapping | None,
         parents: List[str],
 ):
+    """
+    Convert the raw config value of a field into the form expected by Pydantic.
+
+    Strings for list, tuple, dict, set and frozenset fields are parsed, and references to sections are
+    replaced with the objects built from them (see :func:`build_referenced_objects`).
+
+    Parameters
+    ----------
+    field_name : str
+        The name of the field.
+    field_info : FieldInfo
+        The field definition.
+    field_value : object
+        The raw value from the config data.
+    parent_container : MutableMapping
+        The container holding the field.
+    root_config_data : MutableMapping | None
+        The root of the config data.
+    parents : List[str]
+        The names of the sections containing the field.
+
+    Returns
+    -------
+    object
+        The converted value. Values of types not handled here are returned as is.
+
+    Raises
+    ------
+    SyntaxError
+        If the field annotation has an unsupported combination of inner types.
+    ValueError
+        If a tuple field has a different number of values than expected.
+    ConfigError
+        If a dict field value can not be parsed as a literal or as a list of section references.
+    """
     if lenient_issubclass(field_info.annotation, (str, int, float)):
         pass
     elif lenient_issubclass(field_info.annotation, list):
@@ -620,12 +1084,20 @@ def match_config_data_to_field(
         elif len(inner_type_args) == 1:
             inner_type = inner_type_args[0]
             if has_sub_fields(inner_type):
+                assert (
+                    isinstance(field_value, Sequence)
+                    and not isinstance(field_value, str)
+                    and all(isinstance(section, str) for section in field_value)
+                ), (
+                    f"{full_name(parents, field_name)} must be a sequence of section name strings, "
+                    f"got {field_value!r}"
+                )
                 ref_object_dict = build_referenced_objects(
                     field_name=field_name,
                     field_info=field_info,
                     parents=parents,
                     parent_container=parent_container,
-                    root_config_data=root_config_data,
+                    root_config_data=root_config_data or {},
                     list_of_sections=field_value,
                     inner_type=inner_type,
                 )
@@ -643,22 +1115,38 @@ def match_config_data_to_field(
         elif len(inner_type_args) == 2 and inner_type_args[1] == Ellipsis:
             inner_type = inner_type_args[0]
             if has_sub_fields(inner_type):
+                assert (
+                        isinstance(field_value, Sequence)
+                        and not isinstance(field_value, str)
+                        and all(isinstance(section, str) for section in field_value)
+                ), (
+                    f"{full_name(parents, field_name)} must be a sequence of section name strings, "
+                    f"got {field_value!r}"
+                )
                 ref_object_dict = build_referenced_objects(
                     field_name=field_name,
                     field_info=field_info,
                     parents=parents,
                     parent_container=parent_container,
-                    root_config_data=root_config_data,
+                    root_config_data=root_config_data or {},
                     list_of_sections=field_value,
                     inner_type=inner_type,
                 )
                 field_value = list(ref_object_dict.values())
-        elif len(inner_type_args) != len(field_value):
+        elif isinstance(field_value, Sized) and len(inner_type_args) != len(field_value):
             raise ValueError(
                 f"{full_name(parents, field_name)} has type {field_info.annotation} "
                 f"expects {len(inner_type_args)} values but got {len(field_value)} values."
             )
         else:
+            assert (
+                    isinstance(field_value, Sequence)
+                    and not isinstance(field_value, str)
+                    and all(isinstance(section, str) for section in field_value)
+            ), (
+                f"{full_name(parents, field_name)} must be a sequence of section name strings, "
+                f"got {field_value!r}"
+            )
             new_field_values = list()
             for inner_type, value in zip(inner_type_args, field_value):
                 if has_sub_fields(inner_type):
@@ -667,13 +1155,14 @@ def match_config_data_to_field(
                         field_info=field_info,
                         parents=parents,
                         parent_container=parent_container,
-                        root_config_data=root_config_data,
+                        root_config_data=root_config_data or {},
                         list_of_sections=[value],
                         inner_type=inner_type,
                     )
                     new_field_values.append(ref_object_dict[value])
                 else:
                     new_field_values.append(value)
+            field_value = new_field_values
     elif lenient_issubclass(field_info.annotation, dict):
         if isinstance(field_value, str):
             try:
@@ -701,7 +1190,7 @@ def match_config_data_to_field(
                                 field_info=field_info,
                                 parents=parents,
                                 parent_container=parent_container,
-                                root_config_data=root_config_data,
+                                root_config_data=root_config_data or {},
                                 list_of_sections=list_of_sections,
                                 inner_type=inner_type2,
                             )
@@ -741,6 +1230,28 @@ def match_config_data_to_model(
         root_config_data: MutableMapping | None = None,
         parents=None
 ):
+    """
+    Update config data in place so that it matches the fields of a model.
+
+    Field names are matched case-insensitively (and by dotted section names), and the values
+    are converted using :func:`match_config_data_to_field_or_submodel`.
+
+    Parameters
+    ----------
+    model : type[ConfigRoot]
+        The model class to match the data to.
+    config_data : MutableMapping
+        The config data for the model. If None, nothing is done.
+    root_config_data : MutableMapping | None
+        The root of the config data. Defaults to ``config_data``.
+    parents : List[str] | None
+        The names of the sections containing the model. Defaults to an empty list.
+
+    Returns
+    -------
+    MutableMapping | None
+        The updated ``config_data``, or None if ``config_data`` is None.
+    """
     if config_data is None:
         return
 
@@ -803,10 +1314,38 @@ def match_config_data_to_field_or_submodel(
         root_config_data: MutableMapping | None = None,
         parents=None
 ):
+    """
+    Convert the config value of a field, treating fields that are models as sub-sections.
 
+    Parameters
+    ----------
+    field_name : str
+        The name of the field.
+    field_info : FieldInfo
+        The field definition.
+    parent_container : MutableMapping
+        The container holding the field.
+    root_config_data : MutableMapping | None
+        The root of the config data.
+    parents : List[str] | None
+        The names of the sections containing the field, including the field itself.
+
+    Returns
+    -------
+    Any
+        The updated value for the field.
+        See :func:`match_config_data_to_model` and :func:`match_config_data_to_field`.
+
+    Raises
+    ------
+    ValueError
+        If a field that is a model is not found in the container,
+        or a :class:`~config_wrangler.config_types.dynamically_referenced.DynamicFieldInfo` field has an
+        unexpected type.
+    """
     if field_info.annotation is not None and has_sub_fields(field_info.annotation):
         if field_name not in parent_container:
-            raise ValueError(f"Field {full_name(parents, field_name)} not found.")
+            raise ValueError(f"Field {full_name(parents or [], field_name)} not found.")
 
         if isinstance(field_info, DynamicFieldInfo):
             # noinspection PyTypeChecker
@@ -831,7 +1370,7 @@ def match_config_data_to_field_or_submodel(
                 updated_value = ref_object_dict
             else:
                 raise ValueError(
-                    f"Field {full_name(parents, field_name)} "
+                    f"Field {full_name(parents or [], field_name)} "
                     f"DynamicFieldInfo type {field_info.annotation} not expected"
                 )
         else:
@@ -849,7 +1388,7 @@ def match_config_data_to_field_or_submodel(
             field_value=parent_container[field_name],
             parent_container=parent_container,
             root_config_data=root_config_data,
-            parents=parents
+            parents=parents or []
         )
     return updated_value
 
@@ -858,12 +1397,27 @@ def walk_model(
         model: type['ConfigRoot'],
         parents=None
 ):
+    """
+    Walk all of the fields in a model, including those in nested models.
+
+    Parameters
+    ----------
+    model : type[ConfigRoot]
+        The model class to walk.
+    parents : List[str] | None
+        The names of the sections containing the model. Defaults to an empty list.
+
+    Yields
+    ------
+    tuple[str, FieldInfo, List[str]]
+        The name, definition and parent section names of each field that is not itself a model.
+    """
     if parents is None:
         parents = []
 
     # Scan all model fields to look for values in the MutableMapping
     for field_name, field_info in model.model_fields.items():
-        if has_sub_fields(field_info.annotation):
+        if field_info.annotation is not None and has_sub_fields(field_info.annotation):
             # noinspection PyTypeChecker
             yield from walk_model(
                 model=field_info.annotation,

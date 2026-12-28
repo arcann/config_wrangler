@@ -106,6 +106,19 @@ class Credentials(ConfigHierarchy):
     _private_value_atts = PrivateAttr(default={'raw_password'})
 
     def _get_password_keyring(self):
+        """
+        Get the password from the keyring service.
+
+        Returns
+        -------
+        Tuple[Optional[str], str]
+            The password (``None`` if not found) and a description of where it was searched for.
+
+        Raises
+        ------
+        ValueError
+            If `keyring_section` is None.
+        """
         if self.keyring_section is None:
             raise ValueError(f"{self.full_item_name()} password_source is KEYRING but keyring_section is None")
         import keyring
@@ -114,6 +127,16 @@ class Credentials(ConfigHierarchy):
         return password, search_info
 
     def _get_password_config(self):
+        """
+        Get the password stored directly in the config as `raw_password`.
+
+        Issues a warning because storing passwords in config is not safe.
+
+        Returns
+        -------
+        Tuple[Optional[str], str]
+            The password and a description of where it was searched for.
+        """
         warnings.warn(
             'Passwords stored directly in config or worse in code are not safe. Please make sure to fix this before deploying.',
             stacklevel=3,
@@ -124,6 +147,20 @@ class Credentials(ConfigHierarchy):
 
     @staticmethod
     def _get_envt_name(search_name: str) -> Optional[str]:
+        """
+        Find the actual name of an environment variable, ignoring case if there is no exact match.
+
+        Parameters
+        ----------
+        search_name : str
+            The name of the environment variable to look for.
+
+        Returns
+        -------
+        Optional[str]
+            The name of the matching environment variable as it exists in the environment,
+            or None if there is no match.
+        """
         if search_name in os.environ:
             return search_name
         else:
@@ -135,6 +172,24 @@ class Credentials(ConfigHierarchy):
             return None
 
     def _get_password_environment(self):
+        """
+        Get the password from the environment variables.
+
+        If `raw_password` is already set (it may have been loaded from the environment
+        by the config loader) it is used. Otherwise, the environment is searched for
+        ``PASSWORD_<user_id>``, ``<user_id>_PASSWORD``, ``<user_id>`` and
+        ``<full item name>_PASSWORD`` (see :meth:`_get_envt_name`).
+
+        Returns
+        -------
+        Tuple[str, str]
+            The password and a description of where it was searched for.
+
+        Raises
+        ------
+        ValueError
+            If the password is not found in any of the searched environment variables.
+        """
         password = self.raw_password
         if password is not None and password != '':
             # Env loader might have already found it for us. At least we'll assume that's where it came from.
@@ -162,6 +217,23 @@ class Credentials(ConfigHierarchy):
                 return password, ','.join(search_info_list)
 
     def _get_keepass_config_str_ref(self) -> KeepassConfig:
+        """
+        Get the Keepass config using the older `keepass_config` string reference to a root level config item.
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.keepass_config.KeepassConfig`
+            The referenced Keepass config, or None if `keepass_config` is not set or the
+            referenced item does not exist in the root config.
+
+        Raises
+        ------
+        ValueError
+            If `keepass_config` is set but these credentials are not part of a
+            :class:`~config_wrangler.config_templates.config_hierarchy.ConfigHierarchy`
+            with a root config, or the referenced item is not a
+            :class:`~config_wrangler.config_templates.keepass_config.KeepassConfig`.
+        """
         # Try older keepass_config string reference
         keepass_config = None
         if self.keepass_config is not None:
@@ -176,6 +248,21 @@ class Credentials(ConfigHierarchy):
         return keepass_config
 
     def _get_keepass_config_sub_section(self) -> KeepassConfig:
+        """
+        Get the Keepass config from the local `keepass` sub-section or the root `passwords` section.
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.keepass_config.KeepassConfig`
+            The local `keepass` sub-section if it is set, otherwise the `keepass` setting
+            of the root config's `passwords` section.
+
+        Raises
+        ------
+        ValueError
+            If no Keepass config can be found, or what was found is not a
+            :class:`~config_wrangler.config_templates.keepass_config.KeepassConfig`.
+        """
         if self.keepass is not None:
             keepass_config = self.keepass
         else:
@@ -204,6 +291,22 @@ class Credentials(ConfigHierarchy):
         return keepass_config
 
     def _get_password_keepass(self):
+        """
+        Get the password from a Keepass database.
+
+        The Keepass config is found using :meth:`_get_keepass_config_str_ref` and then
+        :meth:`_get_keepass_config_sub_section`.
+
+        Returns
+        -------
+        Tuple[str, str]
+            The password and a description of where it was searched for.
+
+        Raises
+        ------
+        ValueError
+            If the Keepass config is invalid or the password lookup fails.
+        """
         keepass_config = self._get_keepass_config_str_ref()
         if keepass_config is None:
             keepass_config = self._get_keepass_config_sub_section()
@@ -224,6 +327,22 @@ class Credentials(ConfigHierarchy):
         return password, search_info
 
     def _get_password_databricks(self):
+        """
+        Get the password from Databricks secrets, based on `password_source`.
+
+        Returns
+        -------
+        str
+            The secret value from the workspace secret scope or catalog secret, or a
+            placeholder value for ``DATABRICKS_SERVICE_CREDENTIALS``.
+
+        Raises
+        ------
+        RuntimeError
+            If ``databricks.sdk`` is not available.
+        ValueError
+            If `password_source` is not a Databricks source.
+        """
         try:
             from databricks.sdk.runtime import dbutils
         except ImportError as e:
@@ -252,6 +371,17 @@ class Credentials(ConfigHierarchy):
         Get the password for this resource.
         `password_source` controls where it looks for the password.
         If that is None, then the root level `passwords` container is checked for `password_source` value.
+
+        Returns
+        -------
+        str
+            The password.
+
+        Raises
+        ------
+        ValueError
+            If the `password_source` cannot be determined, the password cannot be retrieved
+            from the source, or the password is None or empty.
         """
         if self.password_source is None:
             if self._root_config is None:
@@ -309,6 +439,20 @@ class Credentials(ConfigHierarchy):
 
     @model_validator(mode='after')
     def check_model(self):
+        """
+        Validate that the settings required by the selected `password_source` are present.
+
+        Returns
+        -------
+        :class:`~config_wrangler.config_templates.credentials.Credentials`
+            This instance (as required by a pydantic ``after`` model validator).
+
+        Raises
+        ------
+        ValueError
+            If `user_id` is missing when it is required, `keyring_section` is missing
+            for ``KEYRING``, or `raw_password` is missing for ``CONFIG_FILE``.
+        """
         user_id = self.user_id
         if user_id == '' or user_id is None:
             if self.password_source not in {
@@ -337,6 +481,12 @@ class Credentials(ConfigHierarchy):
         - validate_credentials is True or not set in the root model_config object.
         - validate_default is True or not set in the root model_config object.
         - validate_password_on_load is True (defaults to True) in this Credentials based object.
+
+        Raises
+        ------
+        ValueError
+            If these credentials are not part of a ConfigRoot hierarchy, or if
+            :meth:`get_password` fails.
         """
         if self._root_config is None:
             raise ValueError("Credentials are not part of a ConfigRoot hierarchy")

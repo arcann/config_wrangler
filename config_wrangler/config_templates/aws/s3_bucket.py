@@ -84,6 +84,17 @@ class S3ClientError(ClientError):
         Original boto3 ClientError, if available.
     """
     def __init__(self, message: str, original_error: Optional[ClientError]):
+        """
+        Initialize the error, copying the response and operation name from the original error.
+
+        Parameters
+        ----------
+        message : str
+            Descriptive error message.
+        original_error : Optional[ClientError]
+            Original boto3 ClientError. If None, a placeholder 'Unknown' error response
+            and operation name are used.
+        """
         Exception.__init__(self, message)
         if original_error is not None:
             self.response = original_error.response
@@ -136,6 +147,14 @@ class S3_Bucket(AWS_Session):
     OverwriteModes: ClassVar[type[OverwriteModes]] = OverwriteModes
 
     def model_post_init(self, __context: Any) -> None:
+        """
+        Set the AWS service name after Pydantic finishes validation.
+
+        Parameters
+        ----------
+        __context : Any
+            Context object supplied by Pydantic. Not used.
+        """
         # Executes automatically after Pydantic finishes validation
         self._service = 's3'
 
@@ -337,6 +356,11 @@ class S3_Bucket(AWS_Session):
             If you don't specify a Region, when the bucket is created it will have used the
             US East (N. Virginia) Region (us-east-1). So this method defaults to that if it
             does not find a LocationConstraint.
+
+        Returns
+        -------
+        str
+            AWS region name where the bucket is located.
         """
         return S3_Bucket._get_bucket_region(self.client, self.bucket_name)
 
@@ -502,6 +526,11 @@ class S3_Bucket(AWS_Session):
             Transfer configuration for the upload. Defaults to 5GB multipart threshold.
         overwrite_mode : OverwriteModes, optional
             Controls overwrite behavior. Default is ALWAYS_OVERWRITE.
+
+        Raises
+        ------
+        ClientError
+            If checking the existing S3 object fails for a reason other than the object not existing.
         """
         if transfer_config is None:
             transfer_config = TransferConfig(multipart_threshold=5 * (1024**3))  # 5 GB
@@ -1243,6 +1272,11 @@ class S3_Bucket(AWS_Session):
     def iterdir(self) -> Iterable['S3_Bucket_Key']:
         """
         Return the S3_Bucket_Key objects contained in the in/under this object.
+
+        Yields
+        ------
+        S3_Bucket_Key
+            Each object found under this object, treating this object as a folder.
         """
         for obj in self.list_objects(treat_as_folder=True):
             bucket_key = self._build_s3_bucket_key(key=obj.key)
@@ -1455,6 +1489,11 @@ class S3_Bucket(AWS_Session):
         -------
         bool
             True if it's a file, False if it's a directory marker or doesn't exist.
+
+        Raises
+        ------
+        ClientError
+            If getting the content type fails for a reason other than the object not existing.
 
         Notes
         -----
@@ -1747,8 +1786,16 @@ class S3_Bucket_Key(S3_Bucket):
         Yields S3_Bucket_Key_Version objects for each version that exists in S3.
         Versions are returned in the order provided by S3 (typically newest first).
 
-        Raises:
-            ClientError: If there's an error accessing the S3 bucket or versions.
+        Yields
+        ------
+        S3_Bucket_Key_Version
+            Each version of this S3 object key.
+
+        Raises
+        ------
+        S3ClientError
+            If there's an error accessing the S3 bucket or versions, including
+            when the object does not exist or bucket versioning is not enabled.
         """
         key = self._get_key()
         try:

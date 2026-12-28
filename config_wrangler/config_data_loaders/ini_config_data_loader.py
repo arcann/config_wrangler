@@ -15,6 +15,21 @@ from config_wrangler.utils import full_name, lenient_issubclass
 
 class IniConfigDataLoader(FileConfigDataLoader):
     def _read_file(self, file_path: Path) -> MutableMapping:
+        """
+        Read an ini file.
+
+        Implements :meth:`FileConfigDataLoader._read_file`.
+
+        Parameters
+        ----------
+        file_path
+            Path of the ini file to read.
+
+        Returns
+        -------
+        MutableMapping
+            A dictionary of section names to dictionaries of field names and values.
+        """
         self.log.info(f"Reading {file_path}")
         self.files_read.append(file_path)
         config_data = RawConfigParser()
@@ -26,6 +41,19 @@ class IniConfigDataLoader(FileConfigDataLoader):
         return config_data_dict
 
     def save_empty_config_data(self, config_model: type[ConfigRoot]):
+        """
+        Write a template ini file with a section for each section of the config model.
+
+        Parameters
+        ----------
+        config_model
+            The :class:`~config_wrangler.config_root.ConfigRoot` subclass to build the template from.
+
+        Raises
+        ------
+        ValueError
+            If a section of the model is not a model or a dictionary.
+        """
         file_path = Path(self.start_path, self.file_name)
 
         with file_path.open('wt') as config_file:
@@ -57,6 +85,16 @@ class IniConfigDataLoader(FileConfigDataLoader):
         self.log.info(f"Created {file_path}")
 
     def save_config_data(self, config_data: BaseModel):
+        """
+        Save config data to an ini file.
+
+        Implements :meth:`BaseConfigDataLoader.save_config_data`.
+
+        Parameters
+        ----------
+        config_data
+            The config model instance to save.
+        """
         file_path = Path(self.start_path, self.file_name)
         config_data_ini_ready = IniConfigDataLoader.prepare_config_data_for_save(config_data)
 
@@ -69,6 +107,19 @@ class IniConfigDataLoader(FileConfigDataLoader):
 
     @staticmethod
     def format_value_for_save(field_value):
+        """
+        Convert a value to a string suitable for an ini file.
+
+        Parameters
+        ----------
+        field_value
+            The value to convert.
+
+        Returns
+        -------
+        str
+            The value as a string. Bytes are decoded as UTF-8.
+        """
         if isinstance(field_value, bytes):
             field_value = field_value.decode('utf8')
         else:
@@ -82,6 +133,25 @@ class IniConfigDataLoader(FileConfigDataLoader):
             parents=None,
             root_config_data: MutableMapping | None = None
     ) -> dict:
+        """
+        Convert a config model into a flat dictionary of sections ready to be saved as an ini file.
+
+        Parameters
+        ----------
+        config
+            The config model (or sub-model) to convert.
+        default_delimiter
+            Delimiter used to join list and set values when the field doesn't specify one.
+        parents
+            Names of the parent sections of ``config``. Defaults to no parents.
+        root_config_data
+            The top level dictionary that sub-sections are added to. Defaults to the dump of ``config``.
+
+        Returns
+        -------
+        dict
+            The field values of ``config`` with each value formatted as a string.
+        """
         if parents is None:
             parents = []
         config_data_dict = config.model_dump()

@@ -19,6 +19,24 @@ class ConfigFromYamlEnv(ConfigFromLoaders):
             config_load_log_level: int = logging.INFO,
             **kwargs: Dict[str, Any]
     ) -> None:
+        """
+        Create a config from environment variables and a yaml file.
+
+        Environment variables take precedence over values in the file.
+
+        Parameters
+        ----------
+        __pydantic_self__
+            The instance being initialized (named this way to allow ``self`` as a field name).
+        file_name
+            Name of the yaml file to look for in ``start_path`` and its parent directories.
+        start_path
+            Directory to start looking for the file in. Defaults to the current working directory.
+        config_load_log_level
+            Logging level used while the config data is loaded.
+        **kwargs
+            Additional config values. These are used as the starting config data.
+        """
         env_loader = EnvConfigDataLoader()
         ini_loader = YamlConfigDataLoader(start_path=start_path, file_name=file_name)
         super().__init__(
