@@ -31,6 +31,18 @@ from config_wrangler.config_templates.credentials import PasswordSource
 # AWSSession does not look right, so we added underscores
 # noinspection PyPep8Naming
 class AWS_Session(Credentials):
+    """
+    The settings for a boto3 session, and the base class of the other AWS templates.
+
+    Which credentials are used depends on ``password_source``:
+
+    * For most sources ``user_id`` is the AWS access key id and the password is the secret access key.
+    * ``AWS_ASSUME_ROLE`` uses the credentials of the current environment, and assumes ``iam_role`` if it is set.
+    * ``DATABRICKS_SERVICE_CREDENTIALS`` uses the Databricks service credential named by
+      ``databricks_service_credential``.
+
+    The session is created the first time it is needed (see :attr:`session`).
+    """
     # sso_session: Optional[DynamicallyReferenced] = None
     region_name: Optional[str] = None
 

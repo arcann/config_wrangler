@@ -1,0 +1,18 @@
+# Per-module customizations for the generated API pages (config_wrangler.*.rst).
+#
+# docs/gen_api.py regenerates the pages with sphinx-apidoc and then applies the options below
+# to the matching ".. automodule::" directive, so the customizations survive regeneration.
+#
+# Each table is named after the module (the name used in the automodule directive).
+# Each key is an automodule option name (without the colons):
+#   key = true        ->  adds the flag option       (":no-index:")
+#   key = "a, b"      ->  adds/replaces a valued one (":exclude-members: a, b")
+#   key = false       ->  removes an option apidoc generated (":undoc-members:")
+
+# s3_bucket: the numpy "Attributes" sections of the enums make napoleon emit an "attribute" entry for each enum
+# member, and autodoc :members: documents the same member again -> "duplicate object description" warnings
+# (also repeated for every subclass because of autodoc_default_options inherited-members).
+# The members are still documented through the Attributes sections.
+# (Also see SKIP_CLASS_ATTRIBUTES in source/conf.py for the S3_Bucket.OverwriteModes alias.)
+["config_wrangler.config_templates.aws.s3_bucket"]
+exclude-members = "ALWAYS_OVERWRITE, NEVER_OVERWRITE, OVERWRITE_OLDER, DIFFERENT_SIZE, LOCAL_NEWER, LOCAL_OLDER, SAME_TIMES"

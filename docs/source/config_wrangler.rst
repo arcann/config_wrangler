@@ -21,6 +21,8 @@ Submodules
    config_from_ini <config_wrangler.config_from_ini>
    config_from_ini_env <config_wrangler.config_from_ini_env>
    config_from_loaders <config_wrangler.config_from_loaders>
+   config_from_toml_env <config_wrangler.config_from_toml_env>
+   config_from_yaml_env <config_wrangler.config_from_yaml_env>
    config_root <config_wrangler.config_root>
    config_wrangler_config <config_wrangler.config_wrangler_config>
    utils <config_wrangler.utils>

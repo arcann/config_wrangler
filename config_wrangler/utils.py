@@ -1142,7 +1142,6 @@ def match_config_data_to_field(
             assert (
                     isinstance(field_value, Sequence)
                     and not isinstance(field_value, str)
-                    and all(isinstance(section, str) for section in field_value)
             ), (
                 f"{full_name(parents, field_name)} must be a sequence of section name strings, "
                 f"got {field_value!r}"

@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 
 
 class Lambda(AWS_Session):
+    """
+    The settings for connecting to AWS Lambda, with methods to invoke functions.
+
+    See :meth:`invoke_function` and :meth:`invoke_with_response_stream`.
+    """
     _service: str = PrivateAttr(default='lambda')
 
     @property

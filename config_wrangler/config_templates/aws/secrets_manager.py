@@ -11,6 +11,12 @@ if TYPE_CHECKING:
 
 
 class SecretsManager(AWS_Session):
+    """
+    The settings for connecting to AWS Secrets Manager, with methods to read secrets by id.
+
+    A ``region_name`` is required.
+    See :class:`SecretValue` for a config section that is tied to one secret.
+    """
     _service: str = PrivateAttr(default='secretsmanager')
     # Region is not optional for SecretsManager
     region_name: str
@@ -95,6 +101,11 @@ class SecretsManager(AWS_Session):
 
 
 class SecretValue(SecretsManager):
+    """
+    A single AWS Secrets Manager secret, identified by ``secret_id`` (its name or ARN).
+
+    See :meth:`get_secret_value` and :meth:`get_secret_value_bytes`.
+    """
     secret_id: str
 
     def get_secret_value(self) -> str:

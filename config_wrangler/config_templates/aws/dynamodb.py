@@ -17,6 +17,13 @@ if TYPE_CHECKING:
 
 
 class DynamoDB(AWS_Session):
+    """
+    The settings for connecting to AWS DynamoDB, with helpers to get, query and scan tables by name.
+
+    ``scan_progress_seconds`` is the minimum time between the progress messages logged while a
+    query or scan reads multiple pages.
+    See :class:`DynamoDBTable` for a config section that is tied to one table.
+    """
     _service: str = PrivateAttr(default='dynamodb')
     scan_progress_seconds: int = 10
 
@@ -206,6 +213,11 @@ class DynamoDB(AWS_Session):
 
 
 class DynamoDBTable(DynamoDB):
+    """
+    A single DynamoDB table, identified by ``table_name``.
+
+    The table methods inherited from :class:`DynamoDB` use the configured table unless a different one is given.
+    """
     table_name: str
 
     def get_dynamo_table(self, **kwargs) -> 'Table':

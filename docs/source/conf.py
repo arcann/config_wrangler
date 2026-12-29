@@ -360,11 +360,22 @@ def rst_link_transform(docname):
     return docname.title()
 
 
+# Class attributes that only alias a module level class (e.g. S3_Bucket.OverwriteModes = OverwriteModes).
+# The class is documented once, at module level. The attribute is still listed from the
+# "Attributes" section of the docstring, so documenting it again would be a duplicate object description.
+# Note: autodoc_pydantic reports pydantic models as 'pydantic_model' instead of 'class'.
+SKIP_CLASS_ATTRIBUTES = {'OverwriteModes'}
+CLASS_PARENT_TYPES = {'class', 'pydantic_model'}
+
+
 def skip_inherited(app, what, name, obj, skip, options):
     if name == '__builtins__' or obj is None:
         return True
 
     if skip:
+        return True
+
+    if what in CLASS_PARENT_TYPES and name in SKIP_CLASS_ATTRIBUTES:
         return True
 
     if isinstance(obj, str):

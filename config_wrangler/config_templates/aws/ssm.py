@@ -15,6 +15,12 @@ if TYPE_CHECKING:
 
 
 class SSM(AWS_Session):
+    """
+    The settings for connecting to AWS Systems Manager (SSM) Parameter Store, with methods to read parameters.
+
+    A ``region_name`` is required.
+    See :class:`SSM_Parameter` for a config section that is tied to one parameter.
+    """
     _service: str = PrivateAttr(default='ssm')
     # Region is not optional for SSM
     region_name: str
@@ -198,6 +204,9 @@ class SSM(AWS_Session):
 
 # noinspection PyPep8Naming
 class SSM_Parameter(SSM):
+    """
+    A single Systems Manager parameter, identified by ``parameter_name``. See :meth:`get_value`.
+    """
     parameter_name: str
 
     def get_value(self):

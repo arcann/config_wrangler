@@ -19,10 +19,10 @@ class BaseConfigDataLoader:
             Additional initial config data values (field name to value).
         """
         self.log = logging.getLogger(f"{self.__class__.__module__}.{self.__class__.__name__}")
-        if config_data_dict is None:
-            self._init_config_data = dict(**kwargs)
-        else:
-            self._init_config_data = dict(**kwargs).update(config_data_dict)
+        self._init_config_data = dict(**kwargs)
+
+        if config_data_dict is not None:
+            self._init_config_data.update(config_data_dict)
 
     def __str__(self) -> str:
         keys = ', '.join(self._init_config_data.keys())

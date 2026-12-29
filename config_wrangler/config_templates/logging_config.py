@@ -16,6 +16,9 @@ from config_wrangler.utils import TZFormatter
 
 
 class LogLevel(StrEnum):
+    """
+    The standard :mod:`logging` level names, for use as config values.
+    """
     CRITICAL = auto_str()
     FATAL = auto_str()
     ERROR = auto_str()
@@ -26,6 +29,12 @@ class LogLevel(StrEnum):
 
 
 class FileHandlerClass(StrEnum):
+    """
+    The :mod:`logging.handlers` classes that can be used to write (and rotate) the log file.
+
+    ``RotatingFileHandler`` rotates the file when it reaches a maximum size (``log_file_max_size``).
+    ``TimedRotatingFileHandler`` rotates it at a time interval (the ``log_file_timed_rotation_*`` settings).
+    """
     # https://docs.python.org/3/library/logging.handlers.html#rotatingfilehandler
     RotatingFileHandler = auto_str()
 
@@ -34,6 +43,14 @@ class FileHandlerClass(StrEnum):
 
 
 class LoggingConfig(ConfigHierarchy):
+    """
+    Settings for Python logging: a console handler, an optional (rotating) log file handler, and logger levels.
+
+    A log file is only used if ``log_file_name`` is set, and that requires a ``log_folder``
+    (which is created if that setting is non-blank and the folder does not exist).
+    Use :meth:`setup_logging` to apply the settings and :meth:`setup_log_levels` to set the levels
+    of the loggers named in ``log_levels``.
+    """
     console_log_level: LogLevel = LogLevel.INFO
     console_entry_format: str = '%(asctime)s - %(levelname)-8s - %(name)s: %(message)s'
     log_folder: Optional[AutoCreateDirectoryPath] = None

@@ -1,0 +1,318 @@
+"""
+Regenerate the sphinx-apidoc pages without losing per-module customizations.
+
+``sphinx-apidoc -f`` overwrites every generated page, so customizations such as
+``:no-index:`` or ``:exclude-members:`` can't live in those pages.
+Instead they are kept in ``apidoc_overrides.toml`` and re-applied here after each run.
+The short toctree labels (``mod <pkg.mod>``) are also applied here, see :func:`shorten_toctree_labels`.
+
+Usage (from the ``docs`` folder)::
+
+    uv run --group docs python gen_api.py            # regenerate and update source/
+    uv run --group docs python gen_api.py --check    # only report differences (exit 1 if any)
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Mapping
+
+DOCS_DIR = Path(__file__).resolve().parent
+
+_AUTOMODULE_RE = re.compile(r'^\.\. automodule:: (?P<name>\S+)\s*$')
+_OPTION_RE = re.compile(r'^(?P<indent>\s+):(?P<name>[\w-]+):(?P<value>.*)$')
+_TOCTREE_ENTRY_RE = re.compile(r'^(?P<indent>[ \t]+)(?P<full>\w+(?:\.\w+)+)[ \t]*$', re.MULTILINE)
+_DEFAULT_INDENT = '   '
+
+OptionValue = bool | str
+
+
+@dataclass
+class SyncResult:
+    """The pages that differ between the generated output and the source folder."""
+
+    new: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    stale: list[str] = field(default_factory=list)
+
+    @property
+    def has_differences(self) -> bool:
+        """
+        Whether any page is new, changed or stale.
+
+        Returns
+        -------
+        bool
+            True if there is at least one difference.
+        """
+        return bool(self.new or self.changed or self.stale)
+
+
+def load_overrides(path: Path) -> dict[str, dict[str, OptionValue]]:
+    """
+    Read and validate the overrides file.
+
+    Parameters
+    ----------
+    path : Path
+        The TOML file. A missing file means no overrides.
+
+    Returns
+    -------
+    dict[str, dict[str, bool | str]]
+        Automodule option overrides by module name.
+
+    Raises
+    ------
+    ValueError
+        If an override table or value is not of the expected type.
+    """
+    if not path.exists():
+        return {}
+    with path.open('rb') as f:
+        data = tomllib.load(f)
+    for module_name, options in data.items():
+        if not isinstance(options, dict):
+            raise ValueError(f"{path.name}: [{module_name}] must be a table of options")
+        for option, value in options.items():
+            if not isinstance(value, (bool, str)):
+                raise ValueError(
+                    f"{path.name}: [{module_name}] {option} must be true, false or a string, not {value!r}"
+                )
+    return data
+
+
+def apply_overrides(text: str, *, overrides: Mapping[str, Mapping[str, OptionValue]]) -> tuple[str, set[str]]:
+    """
+    Apply option overrides to each ``.. automodule::`` directive in an rst page.
+
+    Parameters
+    ----------
+    text : str
+        The generated page, using ``\\n`` line endings.
+    overrides : Mapping[str, Mapping[str, bool | str]]
+        Automodule option overrides by module name. See :func:`load_overrides`.
+
+    Returns
+    -------
+    tuple[str, set[str]]
+        The updated page and the names of the modules whose overrides were applied.
+    """
+    lines = text.split('\n')
+    result: list[str] = []
+    applied: set[str] = set()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        result.append(line)
+        i += 1
+        match = _AUTOMODULE_RE.match(line)
+        if match is None or match['name'] not in overrides:
+            continue
+
+        module_name = match['name']
+        options: dict[str, str | None] = {}
+        indent = _DEFAULT_INDENT
+        while i < len(lines) and (option_match := _OPTION_RE.match(lines[i])):
+            indent = option_match['indent']
+            value = option_match['value'].strip()
+            options[option_match['name']] = value or None
+            i += 1
+
+        for name, value in overrides[module_name].items():
+            if value is False:
+                options.pop(name, None)
+            elif value is True:
+                options[name] = None
+            else:
+                options[name] = value
+
+        for name, value in options.items():
+            result.append(f"{indent}:{name}:" if value is None else f"{indent}:{name}: {value}")
+        applied.add(module_name)
+    return '\n'.join(result), applied
+
+
+def shorten_toctree_labels(text: str) -> str:
+    """
+    Show only the last part of the module name for each toctree entry.
+
+    sphinx-apidoc lists entries by their full dotted name (``pkg.sub.mod``). This changes them to
+    ``mod <pkg.sub.mod>`` so that the page titles in the navigation are short.
+
+    Parameters
+    ----------
+    text : str
+        The generated page, using ``\\n`` line endings.
+
+    Returns
+    -------
+    str
+        The page with short toctree labels.
+    """
+    return _TOCTREE_ENTRY_RE.sub(lambda m: f"{m['indent']}{m['full'].rsplit('.', 1)[-1]} <{m['full']}>", text)
+
+
+def run_apidoc(*, package_dir: Path, output_dir: Path) -> None:
+    """
+    Run sphinx-apidoc into an output folder.
+
+    Uses the same options as the original ``gen_api.cmd`` (``-f -d 1 -e``), plus ``-T`` since there is
+    no ``modules.rst`` page.
+
+    Parameters
+    ----------
+    package_dir : Path
+        The package to document.
+    output_dir : Path
+        The folder to write the pages to.
+
+    Raises
+    ------
+    subprocess.CalledProcessError
+        If sphinx-apidoc fails.
+    """
+    subprocess.run(
+        [sys.executable, '-m', 'sphinx.ext.apidoc', '-f', '-T', '-d', '1', '-e', '-o', str(output_dir), str(package_dir)],
+        check=True,
+    )
+
+
+def _detect_newline(*, path: Path, fallback: str) -> str:
+    """
+    Get the line ending used by a file.
+
+    Parameters
+    ----------
+    path : Path
+        The file to check.
+    fallback : str
+        The line ending to return if the file does not exist.
+
+    Returns
+    -------
+    str
+        ``\\r\\n`` if the file uses Windows line endings, otherwise ``\\n`` (or the fallback if there is no file).
+    """
+    if not path.exists():
+        return fallback
+    return '\r\n' if b'\r\n' in path.read_bytes() else '\n'
+
+
+def sync_pages(
+        *,
+        generated_dir: Path,
+        source_dir: Path,
+        overrides: Mapping[str, Mapping[str, OptionValue]],
+        write: bool,
+) -> tuple[SyncResult, set[str]]:
+    """
+    Apply the overrides to the generated pages and update the source folder with them.
+
+    Only pages whose content changed are written, and each existing page keeps its line ending style.
+    Pages in the source folder that were not generated are only reported (they may be hand written).
+
+    Parameters
+    ----------
+    generated_dir : Path
+        The folder sphinx-apidoc wrote to.
+    source_dir : Path
+        The documentation source folder.
+    overrides : Mapping[str, Mapping[str, bool | str]]
+        Automodule option overrides by module name.
+    write : bool
+        If False, only report the differences.
+
+    Returns
+    -------
+    tuple[SyncResult, set[str]]
+        The differences found, and the names of the modules whose overrides were applied.
+    """
+    result = SyncResult()
+    applied_all: set[str] = set()
+    default_newline = _detect_newline(path=source_dir / 'index.rst', fallback='\n')
+    generated_names = set()
+
+    for generated_path in sorted(generated_dir.glob('*.rst')):
+        generated_names.add(generated_path.name)
+        text = generated_path.read_text(encoding='utf-8').replace('\r\n', '\n')
+        text, applied = apply_overrides(text, overrides=overrides)
+        text = shorten_toctree_labels(text)
+        applied_all |= applied
+
+        target = source_dir / generated_path.name
+        if target.exists():
+            existing = target.read_text(encoding='utf-8').replace('\r\n', '\n')
+            if existing == text:
+                continue
+            result.changed.append(target.name)
+        else:
+            result.new.append(target.name)
+
+        if write:
+            newline = _detect_newline(path=target, fallback=default_newline)
+            target.write_bytes(text.replace('\n', newline).encode('utf-8'))
+
+    for existing_path in sorted(source_dir.glob('config_wrangler*.rst')):
+        if existing_path.name not in generated_names:
+            result.stale.append(existing_path.name)
+    return result, applied_all
+
+
+def main(argv: list[str] | None = None) -> int:
+    """
+    Regenerate the API pages, keeping the customizations in ``apidoc_overrides.toml``.
+
+    Parameters
+    ----------
+    argv : list[str], optional
+        Command line arguments. Defaults to ``sys.argv``.
+
+    Returns
+    -------
+    int
+        0 on success. With ``--check``, 1 if the source folder is not up to date or an override is unused.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--check', action='store_true', help="Only report differences; don't update any page.")
+    parser.add_argument('--source-dir', type=Path, default=DOCS_DIR / 'source')
+    parser.add_argument('--package-dir', type=Path, default=DOCS_DIR.parent / 'config_wrangler')
+    parser.add_argument('--overrides', type=Path, default=DOCS_DIR / 'apidoc_overrides.toml')
+    args = parser.parse_args(argv)
+
+    overrides = load_overrides(args.overrides)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        generated_dir = Path(tmp)
+        run_apidoc(package_dir=args.package_dir, output_dir=generated_dir)
+        result, applied = sync_pages(
+            generated_dir=generated_dir,
+            source_dir=args.source_dir,
+            overrides=overrides,
+            write=not args.check,
+        )
+
+    verb = 'would be ' if args.check else ''
+    for name in result.new:
+        print(f"{verb}added:   {name}")
+    for name in result.changed:
+        print(f"{verb}updated: {name}")
+    for name in result.stale:
+        print(f"not generated (hand written, or its module was removed?): {name}")
+    unused = sorted(set(overrides) - applied)
+    for module_name in unused:
+        print(f"WARNING: override for {module_name} was not used (no automodule directive with that name)")
+
+    if not (result.new or result.changed):
+        print("API pages are up to date.")
+    return 1 if args.check and (result.new or result.changed or unused) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

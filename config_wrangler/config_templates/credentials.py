@@ -15,6 +15,18 @@ from config_wrangler.validate_config_hierarchy import config_hierarchy_validator
 
 
 class Credentials(ConfigHierarchy):
+    """
+    A user id and the settings needed to retrieve the password for that user.
+
+    The password is not normally stored in the config. It is retrieved from the place named by
+    ``password_source`` (see :class:`~config_wrangler.config_templates.password_source.PasswordSource`)
+    when :meth:`get_password` is called. It can also be checked when the config is loaded
+    (see ``validate_password_on_load``), so that a missing password is found at startup.
+    If ``password_source`` is not set, the default from the ``passwords`` section at the root of the config is used
+    (see :class:`~config_wrangler.config_templates.password_defaults.PasswordDefaults`).
+
+    Sub-class this to create the config section for any service that needs a login.
+    """
     user_id: Optional[str] = None
     """
     The user ID to use
