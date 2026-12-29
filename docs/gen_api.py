@@ -4,7 +4,11 @@ Regenerate the sphinx-apidoc pages without losing per-module customizations.
 ``sphinx-apidoc -f`` overwrites every generated page, so customizations such as
 ``:no-index:`` or ``:exclude-members:`` can't live in those pages.
 Instead they are kept in ``apidoc_overrides.toml`` and re-applied here after each run.
-The short toctree labels (``mod <pkg.mod>``) are also applied here, see :func:`shorten_toctree_labels`.
+The same file can also turn on short toctree labels (``mod <pkg.mod>``), see :func:`shorten_toctree_labels`.
+
+This script is not specific to one package: the package to document defaults to the folder that contains
+this ``docs`` folder, and everything else comes from ``apidoc_overrides.toml``.
+Keep the copies of this file in the other packages identical.
 
 Usage (from the ``docs`` folder)::
 
@@ -21,9 +25,11 @@ import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, Sequence
 
 DOCS_DIR = Path(__file__).resolve().parent
+
+SETTINGS_TABLE = '_settings'
 
 _AUTOMODULE_RE = re.compile(r'^\.\. automodule:: (?P<name>\S+)\s*$')
 _OPTION_RE = re.compile(r'^(?P<indent>\s+):(?P<name>[\w-]+):(?P<value>.*)$')
@@ -54,29 +60,58 @@ class SyncResult:
         return bool(self.new or self.changed or self.stale)
 
 
-def load_overrides(path: Path) -> dict[str, dict[str, OptionValue]]:
+@dataclass
+class ApidocConfig:
+    """The contents of ``apidoc_overrides.toml``."""
+
+    short_toctree_labels: bool = False
+    """Show ``mod <pkg.mod>`` instead of ``pkg.mod`` for toctree entries. See :func:`shorten_toctree_labels`."""
+
+    exclude: list[str] = field(default_factory=list)
+    """Files or folders (fnmatch patterns, relative to the package folder) that sphinx-apidoc should skip."""
+
+    overrides: dict[str, dict[str, OptionValue]] = field(default_factory=dict)
+    """Automodule option overrides by module name."""
+
+
+def load_config(path: Path) -> ApidocConfig:
     """
     Read and validate the overrides file.
 
     Parameters
     ----------
     path : Path
-        The TOML file. A missing file means no overrides.
+        The TOML file. A missing file means no settings and no overrides.
+        The ``[_settings]`` table holds the general settings. Every other table is named after a module
+        and holds that module's automodule option overrides.
 
     Returns
     -------
-    dict[str, dict[str, bool | str]]
-        Automodule option overrides by module name.
+    ApidocConfig
+        The settings and the automodule option overrides.
 
     Raises
     ------
     ValueError
-        If an override table or value is not of the expected type.
+        If a table, setting or override value is not of the expected type, or a setting is not known.
     """
     if not path.exists():
-        return {}
+        return ApidocConfig()
     with path.open('rb') as f:
         data = tomllib.load(f)
+
+    config = ApidocConfig()
+    settings = data.pop(SETTINGS_TABLE, {})
+    unknown_settings = settings.keys() - {'short_toctree_labels', 'exclude'}
+    if unknown_settings:
+        raise ValueError(f"{path.name}: [{SETTINGS_TABLE}] unknown setting(s): {', '.join(sorted(unknown_settings))}")
+    config.short_toctree_labels = settings.get('short_toctree_labels', config.short_toctree_labels)
+    if not isinstance(config.short_toctree_labels, bool):
+        raise ValueError(f"{path.name}: [{SETTINGS_TABLE}] short_toctree_labels must be true or false")
+    config.exclude = settings.get('exclude', config.exclude)
+    if not isinstance(config.exclude, list) or not all(isinstance(pattern, str) for pattern in config.exclude):
+        raise ValueError(f"{path.name}: [{SETTINGS_TABLE}] exclude must be a list of strings")
+
     for module_name, options in data.items():
         if not isinstance(options, dict):
             raise ValueError(f"{path.name}: [{module_name}] must be a table of options")
@@ -85,7 +120,8 @@ def load_overrides(path: Path) -> dict[str, dict[str, OptionValue]]:
                 raise ValueError(
                     f"{path.name}: [{module_name}] {option} must be true, false or a string, not {value!r}"
                 )
-    return data
+    config.overrides = data
+    return config
 
 
 def apply_overrides(text: str, *, overrides: Mapping[str, Mapping[str, OptionValue]]) -> tuple[str, set[str]]:
@@ -97,7 +133,7 @@ def apply_overrides(text: str, *, overrides: Mapping[str, Mapping[str, OptionVal
     text : str
         The generated page, using ``\\n`` line endings.
     overrides : Mapping[str, Mapping[str, bool | str]]
-        Automodule option overrides by module name. See :func:`load_overrides`.
+        Automodule option overrides by module name. See :func:`load_config`.
 
     Returns
     -------
@@ -139,6 +175,38 @@ def apply_overrides(text: str, *, overrides: Mapping[str, Mapping[str, OptionVal
     return '\n'.join(result), applied
 
 
+def normalize_option_order(text: str) -> str:
+    """
+    Sort the options that follow each ``.. automodule::`` directive.
+
+    Different Sphinx versions list the options (``:members:``, ``:undoc-members:``, ...) in a different order.
+    This is used to compare pages so that a different order alone is not reported as a difference.
+
+    Parameters
+    ----------
+    text : str
+        The page, using ``\\n`` line endings.
+
+    Returns
+    -------
+    str
+        The page with the options of each automodule directive in alphabetical order.
+    """
+    lines = text.split('\n')
+    result: list[str] = []
+    i = 0
+    while i < len(lines):
+        result.append(lines[i])
+        is_automodule = _AUTOMODULE_RE.match(lines[i]) is not None
+        i += 1
+        if is_automodule:
+            start = i
+            while i < len(lines) and _OPTION_RE.match(lines[i]):
+                i += 1
+            result.extend(sorted(lines[start:i]))
+    return '\n'.join(result)
+
+
 def shorten_toctree_labels(text: str) -> str:
     """
     Show only the last part of the module name for each toctree entry.
@@ -159,7 +227,7 @@ def shorten_toctree_labels(text: str) -> str:
     return _TOCTREE_ENTRY_RE.sub(lambda m: f"{m['indent']}{m['full'].rsplit('.', 1)[-1]} <{m['full']}>", text)
 
 
-def run_apidoc(*, package_dir: Path, output_dir: Path) -> None:
+def run_apidoc(*, package_dir: Path, output_dir: Path, exclude: Sequence[str] = ()) -> None:
     """
     Run sphinx-apidoc into an output folder.
 
@@ -172,14 +240,21 @@ def run_apidoc(*, package_dir: Path, output_dir: Path) -> None:
         The package to document.
     output_dir : Path
         The folder to write the pages to.
+    exclude : Sequence[str], optional
+        Files or folders (fnmatch patterns, relative to ``package_dir``) to leave out.
 
     Raises
     ------
     subprocess.CalledProcessError
         If sphinx-apidoc fails.
     """
+    # sphinx-apidoc matches exclude patterns against absolute paths
+    exclude_args = [str(package_dir / pattern) for pattern in exclude]
     subprocess.run(
-        [sys.executable, '-m', 'sphinx.ext.apidoc', '-f', '-T', '-d', '1', '-e', '-o', str(output_dir), str(package_dir)],
+        [
+            sys.executable, '-m', 'sphinx.ext.apidoc', '-f', '-T', '-d', '1', '-e',
+            '-o', str(output_dir), str(package_dir), *exclude_args,
+        ],
         check=True,
     )
 
@@ -209,11 +284,12 @@ def sync_pages(
         *,
         generated_dir: Path,
         source_dir: Path,
-        overrides: Mapping[str, Mapping[str, OptionValue]],
+        package_name: str,
+        config: ApidocConfig,
         write: bool,
 ) -> tuple[SyncResult, set[str]]:
     """
-    Apply the overrides to the generated pages and update the source folder with them.
+    Apply the customizations to the generated pages and update the source folder with them.
 
     Only pages whose content changed are written, and each existing page keeps its line ending style.
     Pages in the source folder that were not generated are only reported (they may be hand written).
@@ -224,8 +300,11 @@ def sync_pages(
         The folder sphinx-apidoc wrote to.
     source_dir : Path
         The documentation source folder.
-    overrides : Mapping[str, Mapping[str, bool | str]]
-        Automodule option overrides by module name.
+    package_name : str
+        The name of the documented package. Only pages in the source folder that start with this
+        name are checked for being stale.
+    config : ApidocConfig
+        The settings and automodule option overrides.
     write : bool
         If False, only report the differences.
 
@@ -242,14 +321,15 @@ def sync_pages(
     for generated_path in sorted(generated_dir.glob('*.rst')):
         generated_names.add(generated_path.name)
         text = generated_path.read_text(encoding='utf-8').replace('\r\n', '\n')
-        text, applied = apply_overrides(text, overrides=overrides)
-        text = shorten_toctree_labels(text)
+        text, applied = apply_overrides(text, overrides=config.overrides)
+        if config.short_toctree_labels:
+            text = shorten_toctree_labels(text)
         applied_all |= applied
 
         target = source_dir / generated_path.name
         if target.exists():
             existing = target.read_text(encoding='utf-8').replace('\r\n', '\n')
-            if existing == text:
+            if normalize_option_order(existing) == normalize_option_order(text):
                 continue
             result.changed.append(target.name)
         else:
@@ -259,7 +339,7 @@ def sync_pages(
             newline = _detect_newline(path=target, fallback=default_newline)
             target.write_bytes(text.replace('\n', newline).encode('utf-8'))
 
-    for existing_path in sorted(source_dir.glob('config_wrangler*.rst')):
+    for existing_path in sorted(source_dir.glob(f'{package_name}*.rst')):
         if existing_path.name not in generated_names:
             result.stale.append(existing_path.name)
     return result, applied_all
@@ -282,19 +362,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--check', action='store_true', help="Only report differences; don't update any page.")
     parser.add_argument('--source-dir', type=Path, default=DOCS_DIR / 'source')
-    parser.add_argument('--package-dir', type=Path, default=DOCS_DIR.parent / 'config_wrangler')
+    parser.add_argument(
+        '--package-dir',
+        type=Path,
+        default=DOCS_DIR.parent / DOCS_DIR.parent.name,
+        help="The package to document. Defaults to the folder named like the project folder.",
+    )
     parser.add_argument('--overrides', type=Path, default=DOCS_DIR / 'apidoc_overrides.toml')
     args = parser.parse_args(argv)
 
-    overrides = load_overrides(args.overrides)
+    config = load_config(args.overrides)
 
     with tempfile.TemporaryDirectory() as tmp:
         generated_dir = Path(tmp)
-        run_apidoc(package_dir=args.package_dir, output_dir=generated_dir)
+        run_apidoc(
+            package_dir=args.package_dir, 
+            output_dir=generated_dir, 
+            exclude=config.exclude
+        )
         result, applied = sync_pages(
             generated_dir=generated_dir,
             source_dir=args.source_dir,
-            overrides=overrides,
+            package_name=args.package_dir.name,
+            config=config,
             write=not args.check,
         )
 
@@ -305,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{verb}updated: {name}")
     for name in result.stale:
         print(f"not generated (hand written, or its module was removed?): {name}")
-    unused = sorted(set(overrides) - applied)
+    unused = sorted(set(config.overrides) - applied)
     for module_name in unused:
         print(f"WARNING: override for {module_name} was not used (no automodule directive with that name)")
 

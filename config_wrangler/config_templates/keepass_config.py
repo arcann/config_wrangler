@@ -14,7 +14,7 @@ class KeepassConfig(ConfigHierarchy):
     Read passwords from a keepass database.
 
     Performance Note
-    ---------------
+    ----------------
 
     The default Key function AES-KDF is very slow in Python.
     Argon2d is better with Python and still secure.

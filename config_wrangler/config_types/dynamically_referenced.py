@@ -162,12 +162,12 @@ class DynamicFieldInfo(DelimitedListFieldInfo):
         --------
         This is how you can create a field with default value
 
-        ```python
-        import pydantic
+        .. code-block:: python
 
-        class MyModel(pydantic.BaseModel):
-            foo: int = pydantic.Field(4)
-        ```
+            import pydantic
+
+            class MyModel(pydantic.BaseModel):
+                foo: int = pydantic.Field(4)
         """
         if 'annotation' in kwargs:
             raise TypeError('"annotation" is not permitted as a DynamicFieldInfo keyword argument')

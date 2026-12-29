@@ -8,6 +8,13 @@
 #   key = true        ->  adds the flag option       (":no-index:")
 #   key = "a, b"      ->  adds/replaces a valued one (":exclude-members: a, b")
 #   key = false       ->  removes an option apidoc generated (":undoc-members:")
+#
+# The [_settings] table holds the general settings:
+#   short_toctree_labels = true   ->  list toctree entries as "mod <pkg.mod>" instead of "pkg.mod" (default false)
+#   exclude = ["sub/mod.py"]      ->  files/folders (fnmatch patterns relative to the package folder) to leave out of the docs
+
+[_settings]
+short_toctree_labels = true
 
 # s3_bucket: the numpy "Attributes" sections of the enums make napoleon emit an "attribute" entry for each enum
 # member, and autodoc :members: documents the same member again -> "duplicate object description" warnings
