@@ -342,6 +342,7 @@ class ConfigRoot(ConfigHierarchy):
             file_name: str = 'config.ini',
             start_path: str | Path | None = None,
             config_load_log_level: int = logging.INFO,
+            ignore_file_not_found: bool = False,
             **kwargs: dict[str, Any]
     ) -> Self:
         """
@@ -355,6 +356,8 @@ class ConfigRoot(ConfigHierarchy):
             Directory to start looking for the file in. Defaults to the current working directory.
         config_load_log_level
             Logging level used while the config data is loaded.
+        ignore_file_not_found
+            If True, warn on FileNotFoundError from the INI loader and validate the remaining data.
         **kwargs
             Additional config values. These are used as the starting config data.
 
@@ -372,6 +375,7 @@ class ConfigRoot(ConfigHierarchy):
             config_data_loaders=[env_loader, file_loader],
             config_load_log_level=config_load_log_level,
             starting_config_data=kwargs,
+            ignore_file_not_found=ignore_file_not_found,
         )
 
     @classmethod
